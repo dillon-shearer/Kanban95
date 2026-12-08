@@ -6,7 +6,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { git, oldWorktreesRoot, removeWorktree, unlinkLinks, worktreePath, worktreesRoot } from './git.js';
 import { audit, revoke } from './grants.js';
 import { outputDir, outputPath, saveOutput } from './output.js';
-import { killTree, removeTempDir, sessions, settingUp, tempRoot } from './launcher.js';
+import { deletingTemp, killTree, removeTempDir, sessions, settingUp, tempRoot } from './launcher.js';
 import { missingHome, readProjects, repoKey } from './settings.js';
 
 const SCROLLBACK_DAYS = 30;
@@ -115,14 +115,11 @@ export function sweep(b: Board): Promise<void> {
   const tmpRoot = missingHome() ? undefined : tempRoot(repo);
   const stale = tmpRoot && existsSync(tmpRoot) ? readdirSync(tmpRoot).filter((name) => {
     const setup = Number(/^setup-(\d+)$/.exec(name)?.[1]);
-    return !(setup ? settingUp(setup) : sessions.has(Number(name)));
+    return !deletingTemp.has(join(tmpRoot!, name)) && !(setup ? settingUp(setup) : sessions.has(Number(name)));
   }).map((name) => join(tmpRoot!, name)) : [];
-  const temps = (async () => {
-    for (const dir of stale) {
-      const error = await removeTempDir(repo, dir);
-      log(db, null, 'janitor.tmp', { dir, error }, error ? 'error' : 'ok');
-    }
-  })().catch(() => {});
+  const temps = Promise.all(stale.map((dir) => removeTempDir(repo, dir).then((error) => {
+    log(db, null, 'janitor.tmp', { dir, error }, error ? 'error' : 'ok');
+  }))).catch(() => {});
 
   const now = new Date().toISOString();
   const liveGrants = new Set(live.map((s) => s.grantId));

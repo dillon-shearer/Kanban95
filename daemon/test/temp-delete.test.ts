@@ -1,17 +1,17 @@
 import './home.ts';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { basename, delimiter, dirname, join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { killTree, tempRoot } from '../src/launcher.ts';
+import { cancelSetup, killTree, prepareWorktree, settingUp, tempRoot } from '../src/launcher.ts';
 import { start } from '../src/server.ts';
 import { fakeCli } from './fake-cli.ts';
 import { removeTemp } from './home.ts';
 
 vi.mock('node:fs/promises', async (real) => {
   const m = await real<typeof import('node:fs/promises')>();
-  return { ...m, rm: (p: string, o: object) => (String(p).endsWith('stuck') ? Promise.reject(new Error('EBUSY: resource busy or locked')) : m.rm(p, o)) };
+  return { ...m, rm: (p: string, o: object) => (String(p).includes('stuck') ? Promise.reject(new Error('EBUSY: resource busy or locked')) : m.rm(p, o)) };
 });
 
 const bin = mkdtempSync(join(tmpdir(), 'k95-bin-'));
@@ -34,9 +34,10 @@ const fill = (dir: string) => {
     for (let f = 0; f < FILES / 40; f++) writeFileSync(join(dir, `d${d}`, `f${f}.txt`), 'x');
   }
 };
+const still = (dir: string) => existsSync(dirname(dir)) && readdirSync(dirname(dir)).some((n) => n === basename(dir) || n.startsWith(`${basename(dir)}.del-`));
 const answeredWhile = async (dir: string) => {
   const r = await fetch(`http://127.0.0.1:${srv.port}/api/tickets`, { headers: { cookie: `k95=${srv.secret}` } });
-  const there = existsSync(dir);
+  const there = still(dir);
   expect(r.status).toBe(200);
   return there;
 };
@@ -73,13 +74,13 @@ describe('temp folder delete does not block the daemon', () => {
     const dir = join(tempRoot(repo), String(s.key));
     fill(dir);
     let ticks = 0;
-    const timer = setInterval(() => existsSync(dir) && ticks++, 1);
+    const timer = setInterval(() => still(dir) && ticks++, 1);
     killTree(s.pty);
     await s.done;
     expect(srv.db.prepare('SELECT ended_at FROM runs WHERE id = ?').get(s.runId)).toMatchObject({ ended_at: expect.any(String) });
     expect(srv.db.prepare('SELECT revoked_at FROM grants WHERE id = ?').get(s.grantId)).toMatchObject({ revoked_at: expect.any(String) });
     expect(await answeredWhile(dir)).toBe(true);
-    await waitFor(() => !existsSync(dir));
+    await waitFor(() => !still(dir));
     clearInterval(timer);
     expect(ticks).toBeGreaterThan(0);
   });
@@ -89,7 +90,7 @@ describe('temp folder delete does not block the daemon', () => {
     fill(left);
     srv = await start({ repo });
     expect(await answeredWhile(left)).toBe(true);
-    await waitFor(() => !existsSync(left));
+    await waitFor(() => !still(left));
     await waitFor(() => tmpRows().length > 0);
     expect(tmpRows()).toEqual([{ outcome: 'ok', args_summary: expect.stringContaining('555') }]);
   });
@@ -100,6 +101,20 @@ describe('temp folder delete does not block the daemon', () => {
     srv = await start({ repo });
     await waitFor(() => tmpRows().length > 0);
     expect(tmpRows()).toEqual([{ outcome: 'error', args_summary: expect.stringContaining('EBUSY: resource busy or locked') }]);
-    expect(existsSync(stuck)).toBe(true);
+    expect(still(stuck)).toBe(true);
+  });
+
+  it('a setup that starts while the janitor is still deleting leftovers keeps its own setup-<id> temp folder', async () => {
+    fill(join(tempRoot(repo), '555'));
+    mkdirSync(join(tempRoot(repo), 'setup-7'), { recursive: true });
+    srv = await start({ repo });
+    srv.db.prepare("INSERT INTO tickets (id, title, body, criteria) VALUES (7, 'T', 'b', 'c')").run();
+    const run = prepareWorktree(repo, 7, 'node -e "setTimeout(() => {}, 60000)"')!.catch(() => {});
+    await waitFor(() => tmpRows().length === 2);
+    expect(settingUp(7)).toBe(true);
+    expect(existsSync(join(tempRoot(repo), 'setup-7'))).toBe(true);
+    expect(still(join(tempRoot(repo), '555'))).toBe(false);
+    await cancelSetup(7);
+    await run;
   });
 });
