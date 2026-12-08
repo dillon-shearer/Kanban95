@@ -328,7 +328,7 @@ export function start(config: Config = {}): Promise<{
       step('listen', () => {});
       const unregister = step('register', () => register(repo, addr.port, board.shellId ?? null)); // Start → Projects on the other boards sees this one running
       const count = () => {
-        countBoard(sessions.size, (db.prepare('SELECT count(*) AS n FROM tickets WHERE needs_human = 1').get() as { n: number }).n);
+        countBoard(sessions.size, (db.prepare("SELECT (SELECT count(*) FROM tickets WHERE needs_human = 1) + (SELECT count(*) FROM board_requests WHERE status = 'pending') AS n").get() as { n: number }).n);
         doze();
       };
       events.on('change', count);

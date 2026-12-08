@@ -30,6 +30,7 @@ const CLIS = ['claude', 'codex'];
 const tickets = new Map();
 let sessions = [];
 let inbox = [];
+let boardRequests = [];
 let deliverables = [];
 let feedback = [];
 let runner = { on: false, concurrency: 3, running: [], left: 0, backlog: 0, unpushed: 0 }; // GET /api/runner: the Run button and its status-bar line
@@ -62,7 +63,7 @@ async function refreshTicket(id) {
   }
 }
 async function refreshShared() {
-  [sessions, inbox, deliverables, runner, feedback] = await Promise.all([api('GET', '/sessions'), api('GET', '/inbox'), api('GET', '/deliverables'), api('GET', '/runner'), api('GET', '/feedback')]);
+  [sessions, inbox, deliverables, runner, feedback, boardRequests] = await Promise.all([api('GET', '/sessions'), api('GET', '/inbox'), api('GET', '/deliverables'), api('GET', '/runner'), api('GET', '/feedback'), api('GET', '/board-requests')]);
   openNewTerminals();
   taskbar();
   tickRunBadges();
@@ -1222,15 +1223,26 @@ function permissionAsk(q, legend) {
       h('button', { onclick: () => act(() => reply('denied'), `Denied #${q.ticket_id}.`) }, 'Deny')));
 }
 
+function boardAsk(r) {
+  const by = r.ticket_id == null ? `the ${r.role}` : `#${r.ticket_id} (${r.role})`;
+  const repo = r.repo_name ? `GitHub repo ${r.repo_name} (${r.repo_public ? 'public' : 'private'}) as origin` : 'no GitHub repo';
+  return h('fieldset', { class: 'k95-board-request', 'data-request': r.id }, h('legend', {}, `New board ${r.path}`),
+    h('div', { class: 'note-head' }, `${fmt(r.created_at)} · ${by} asks for a new board:`),
+    h('pre', {}, `Folder: ${r.path}\nColour: ${r.colour}\nRepo: ${repo}\nWhy: ${r.reason}`),
+    h('div', { class: 'field-row' },
+      h('button', { onclick: () => act(async () => { const x = await api('POST', `/board-requests/${r.id}/approve`); say(`Board request ${r.id} ${x.status}: ${x.result}`); }) }, 'Approve'),
+      h('button', { onclick: () => act(() => api('POST', `/board-requests/${r.id}/refuse`), `Board request ${r.id} refused.`) }, 'Refuse')));
+}
+
 function openInbox() {
   const w = open('inbox', { title: 'Inbox', w: 560, h: 400, persist: true, icon: 'inbox', onClose: () => views.delete('inbox') });
   if (w.body.firstChild) return;
   let shown = null;
   const draw = () => {
-    const ids = [...inbox.map((q) => q.id), ...deliverables.map((d) => `${d.folder}@${d.merged_at}`)].join();
+    const ids = [...boardRequests.map((r) => `b${r.id}`), ...inbox.map((q) => q.id), ...deliverables.map((d) => `${d.folder}@${d.merged_at}`)].join();
     if (ids === shown) return; // unchanged: keep whatever the operator is typing
     shown = ids;
-    w.body.replaceChildren(...(inbox.length || deliverables.length ? [...inbox.map((q) => {
+    w.body.replaceChildren(...(boardRequests.length || inbox.length || deliverables.length ? [...boardRequests.map(boardAsk), ...inbox.map((q) => {
       const legend = h('legend', {}, `#${q.ticket_id} ${q.title}`);
       if (q.kind === 'failure') {
         // The note ends with "To resolve: …" (docs/LIFECYCLE.md → Needs human); the buttons are the actions it names.
@@ -2126,8 +2138,8 @@ function desktopIcons() {
 function taskbar() {
   document.getElementById('agents').textContent = `${sessions.length} agent${sessions.length === 1 ? '' : 's'}`;
   const q = document.getElementById('inbox-count');
-  q.textContent = `Inbox ${inbox.length + deliverables.length}`;
-  q.classList.toggle('flag', inbox.length > 0);
+  q.textContent = `Inbox ${boardRequests.length + inbox.length + deliverables.length}`;
+  q.classList.toggle('flag', boardRequests.length + inbox.length > 0);
   document.getElementById('restart-badge').hidden = !runner.stale;
   // The most constrained window of any CLI, e.g. "Claude 62%"; the tooltip lists them all.
   const l = document.getElementById('limits'), r = worst();

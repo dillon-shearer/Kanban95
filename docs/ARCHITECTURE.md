@@ -21,6 +21,7 @@ Living document. Update it in the same change that alters the shape described he
 - **Shell** (`shell/`): owns the OS windows and the lifetime of every daemon it hosts, one per open project, each in its own window, the docked ones shown one at a time (see Hosted boards). No app logic. Installed, it runs the Node it ships with (a sidecar next to its exe) on the daemon staged with it; in dev, `node` from PATH on `daemon/dist/server.js` in the repo; see Packaging. Its error dialog (`error_dialog` in `shell/src/main.rs`: a failed handshake, a second crash, a failed install) is a native modal box on Windows (`MessageBoxW`) and macOS (`rfd::MessageDialog`), shown before any window exists or after the webview is gone; the text also goes to stderr, so a Terminal run shows it. On macOS rfd runs the box on the main thread itself, waiting on it from a background thread while the event loop runs; a call from a background thread after the loop has stopped cannot show it and leaves only the stderr line.
 - **Daemon** (`daemon/src/`): the only process with state. The repo it serves is `argv[2]`; without one, the Start here project, else the last shown board, else the first project in `projects.json` whose folder exists, else first-run setup. `start()` refuses a repo folder that does not exist (`openDb` would recreate it); the error is printed as the first stdout line, so the shell's "did not start" dialog shows it (Daemon lifetime → Startup without an argument). Its modules:
   - `attachments.ts` stores, lists and removes the files attached to a ticket under `<repo>/.kanban95/attachments/<id>/`.
+  - `board-requests.ts` holds an agent's `request_board` until the operator approves or refuses it in the Inbox; on approval it makes the folder, runs `git init` with the first commit, creates the GitHub repo with `gh` when asked, and lists the board in `projects.json` with its colour (`docs/OPERATOR.md` → New boards).
   - `boards.ts` is the other boards on this machine: the running registry (`<data folder>/running/`), and opening or focusing another project's board for Start → Projects (see Daemon lifetime).
   - `context.ts` builds the variables for a ticket and records the rendered prompt on a `runs` row (`startRun`) before anything is spawned (see Prompts below).
   - `db.ts` opens and migrates the per-repo SQLite file (schema in `docs/DATA.md`).
@@ -279,6 +280,9 @@ Every `/api/*` request needs the `k95` cookie holding the shell secret, or gets 
 | POST | `/api/tickets/housekeeping` | creates a housekeeping ticket and launches it (the Housekeeping button) |
 | GET | `/api/tickets/:id/diff` | `{diff}`: the worktree against its fork point, uncommitted tracked changes included; `null` without a worktree |
 | GET | `/api/inbox` | what flagged tickets wait on: unanswered `question` notes, and the newest `failure` note when no newer question is open (`kind`, `body`, `role`, `created_at`, and the ticket's `title`, `status`, `merged_at`); `permission` is `{level, read_all}` for a `request_permission` question, else null |
+| GET | `/api/board-requests` | the pending `request_board` requests, oldest first: `id`, `path`, `colour`, `repo_name`, `repo_public`, `reason`, `role`, `ticket_id`, `created_at` |
+| POST | `/api/board-requests/:id/approve` | create the board the request asks for; `200` with the request, `status` `approved` (`result` names the board, path and repo) or `failed` (`result` says why); `409` when it is not pending; audited `boardRequests.approve` |
+| POST | `/api/board-requests/:id/refuse` | `{reason?}`: refuse it, nothing is created; `200` with the request; `409` when it is not pending; audited `boardRequests.refuse` |
 | GET | `/api/deliverables` | the posted folder and file entries, newest first: `folder`, `ticket_id`, `title`, `merged_at` |
 | DELETE | `/api/deliverables` | `{folder}`: dismiss that entry; `404` when there is none; audited `deliverables.dismiss` |
 | GET | `/api/feedback` | the open Feedback items, most reported first (`docs/DATA.md` → feedback) |
@@ -355,6 +359,7 @@ package.json      every dependency, and the build / test / dev scripts (no npm w
 daemon/           src/ (see Daemon above):
                     api.ts
                     attachments.ts
+                    board-requests.ts
                     bootstrap.ts
                     boards.ts
                     context.ts
