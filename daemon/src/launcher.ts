@@ -2,6 +2,7 @@
 import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { homedir, userInfo } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
@@ -140,10 +141,10 @@ function makeTemp(repo: string, name: string) {
   return { dir, env: { TEMP: dir, TMP: dir, TMPDIR: dir } };
 }
 
-export function removeTempDir(repo: string, dir: string): string | undefined {
+export async function removeTempDir(repo: string, dir: string): Promise<string | undefined> {
   try {
     unlinkLinks(repo, dir);
-    rmSync(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true });
   } catch (e) {
     return (e as Error).message;
   }
@@ -415,7 +416,7 @@ function spawnSession(d: Daemon, o: RunSettings & { sessionId?: string; resume?:
       if (r.runId !== null && scrollback !== null) saveOutput(repo, r.runId, scrollback);
     } finally {
       rmSync(dir, { recursive: true, force: true });
-      if (tmp) removeTempDir(repo, tmp);
+      if (tmp) void removeTempDir(repo, tmp);
     }
   };
 
