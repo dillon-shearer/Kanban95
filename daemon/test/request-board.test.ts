@@ -9,7 +9,7 @@ import { github } from '../src/board-requests.ts';
 import { mint } from '../src/grants.ts';
 import { sessions, type Session } from '../src/launcher.ts';
 import { start } from '../src/server.ts';
-import { readProjects, same } from '../src/settings.ts';
+import { readProjects, registerProject, same } from '../src/settings.ts';
 
 const temps: string[] = [];
 const temp = () => {
@@ -122,6 +122,24 @@ it('a colour another board uses is refused and names that board, in either spell
   const second = await (await rest('POST', `/board-requests/${JSON.parse(long.text).id}/approve`)).json();
   expect(second.status).toBe('failed');
   expect(second.result).toContain('used by the board clash');
+});
+
+it('a failure after gh made the repo names the repo in the result', async () => {
+  const path = join(temp(), 'late');
+  const id = JSON.parse((await call('request_board', { path, colour: '#0a0b0c', repo: { name: 'late' }, reason: 'race' })).text).id;
+  const stub = github.create;
+  github.create = async (repo, name, visibility) => {
+    registerProject(temp(), '#0a0b0c');
+    return stub(repo, name, visibility);
+  };
+  try {
+    const done = await (await rest('POST', `/board-requests/${id}/approve`)).json();
+    expect(done.status).toBe('failed');
+    expect(done.result).toContain('the GitHub repo https://github.com/op/late was created');
+    expect(listed(path)).toBeUndefined();
+  } finally {
+    github.create = stub;
+  }
 });
 
 it('a relative path and an existing board are refused at the request', async () => {

@@ -90,15 +90,16 @@ export async function approveRequest(b: Board, id: number): Promise<BoardRequest
   const r = pending(b, id);
   const colour = view(r).colour;
   b.db.prepare("UPDATE board_requests SET status = 'approved' WHERE id = ?").run(id);
+  let url: string | null = null;
   try {
     check(r.path, colour);
     mkdirSync(r.path, { recursive: true });
     initRepo(r.path);
-    const url = r.repo_name ? await github.create(r.path, r.repo_name, r.repo_public ? 'public' : 'private') : null;
+    url = r.repo_name ? await github.create(r.path, r.repo_name, r.repo_public ? 'public' : 'private') : null;
     registerProject(r.path, colour);
     const name = basename(r.path);
     return decide(b, r, 'approved', `board ${name} at ${r.path}, colour ${colour}${url ? `, repo ${url} (origin)` : ''}. file_on_board with project "${name}" works now`);
   } catch (e) {
-    return decide(b, r, 'failed', `approved, but ${(e as Error).message}. The folder may exist now; it was not added to projects.json, so ask again once the cause is fixed`);
+    return decide(b, r, 'failed', `approved, but ${(e as Error).message}. The folder may exist now${url ? ` and the GitHub repo ${url} was created, so ask again without a repo or with another name` : ''}; it was not added to projects.json, so ask again once the cause is fixed`);
   }
 }

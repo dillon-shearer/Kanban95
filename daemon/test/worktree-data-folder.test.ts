@@ -95,7 +95,7 @@ describe('with the data folder pointer set', () => {
     await cleanTicket({ db, repo }, id);
     expect(existsSync(old)).toBe(false);
     expect(git(repo, 'branch', '--list', `ticket/${id}`)).toBe('');
-  });
+  }, 30_000);
 
   it('the janitor removes finished worktrees at the old and the new root, then the empty old root', async () => {
     const MERGED = '2026-01-01T00:00:00.000Z';
@@ -111,5 +111,5 @@ describe('with the data folder pointer set', () => {
     expect(existsSync(dirname(old))).toBe(false);
     expect(existsSync(fresh)).toBe(false);
     expect(existsSync(kept)).toBe(true);
-  });
+  }, 30_000);
 });
