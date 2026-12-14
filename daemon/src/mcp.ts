@@ -11,7 +11,7 @@ import { requestBoard } from './board-requests.js';
 import { bootstrap } from './bootstrap.js';
 import { BRAIN_BODY_MAX, openDb, SCOPES } from './db.js';
 import { attachments } from './attachments.js';
-import { fileOn, registeredBoard } from './boards.js';
+import { fileOn, registeredBoard, type Filing } from './boards.js';
 import { postDeliverable } from './deliverables.js';
 import { MAX_OFFICE_FILE, MAX_OFFICE_TEXT, OFFICE_EXTS, readOffice } from './office.js';
 import { addFeedback, FAILURE_MODES, FEEDBACK_DETAILS_MAX, FEEDBACK_TYPES, TASK_CATEGORIES, type Report } from './feedback.js';
@@ -130,6 +130,26 @@ const update = (db: DatabaseSync, id: number, cols: Record<string, unknown>) => 
   db.prepare(`UPDATE tickets SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...(Object.values(cols) as never[]), id);
 };
 
+/** Runs `fn` with a filer for another board: over its REST route when it is running, else on its db opened for the call and closed again. */
+async function onBoard<T>(t: ReturnType<typeof registeredBoard>, fn: (file: (f: Filing) => Promise<{ id: number }>) => Promise<T>): Promise<{ started: boolean; out: T }> {
+  if (t.entry) {
+    const entry = t.entry;
+    return { started: false, out: await fn(async (f) => (await fileOn(entry, t.name, f)) as { id: number }) };
+  }
+  let db: DatabaseSync;
+  try {
+    db = openDb(t.repo);
+  } catch (e) {
+    throw new Error(`${t.name} could not be started: ${(e as Error).message}. Registered boards: ${t.names}`);
+  }
+  try {
+    db.exec('PRAGMA busy_timeout = 5000');
+    return { started: true, out: await fn(async (f) => readTicket(db, fileTicket(db, f)) as unknown as { id: number }) };
+  } finally {
+    db.close();
+  }
+}
+
 export const TOOLS: Record<string, Tool<z.ZodRawShape>> = {
   create_ticket: tool({
     description:
@@ -190,40 +210,98 @@ export const TOOLS: Record<string, Tool<z.ZodRawShape>> = {
   file_on_board: tool({
     description:
       'File a ticket on another Kanban95 board registered on this machine, for a bug or gap in that project you hit and cannot fix here. ' +
-      'project is the folder name or absolute path as listed in projects.json. The ticket lands in the Backlog of that board with no model or effort, ' +
-      'its body starting "Filed from <this repo folder> #<your ticket>". A board that is not running is opened for the call and closed again; a running board stays running. ' +
+      'project is the folder name or absolute path as listed in projects.json. The ticket lands in the Backlog of that board, ' +
+      'its body starting "Filed from <this repo folder> #<your ticket>". depends_on lists ticket ids on the target board, so a set of ordered tickets arrives linked; ' +
+      'model, effort and feedback work as in create_ticket, with the same limits for your role (a worker or tester may not set model or effort). ' +
+      'A board that is not running is opened for the call and closed again; a running board stays running. ' +
       'An unregistered name or a board whose folder is gone fails and names the registered boards. Filing on your own board is create_ticket with the limits of your role. ' +
       'Returns the board name, started (true when the board was not running and was opened and closed for this call) and the new ticket.',
-    access: { planner: 'yes', worker: 'yes; own board as create_ticket', tester: 'other boards only', operator: 'yes' },
+    access: { planner: 'yes', worker: 'yes, no model/effort; own board as create_ticket', tester: 'other boards only, no model/effort', operator: 'yes' },
     input: {
       project: z.string().min(1).describe('Folder name or absolute path of the target project, as in projects.json.'),
       title: z.string().min(1).describe('Short imperative title.'),
       body: z.string().default('').describe('What is wrong or missing and how you hit it, markdown.'),
       criteria: z.string().default('').describe('Acceptance criteria, one checkable statement per line.'),
       tags: z.array(z.string()).optional().describe('Grouping tags, each lowercase a-z, 0-9 and - only.'),
+      depends_on: z.array(z.number().int().positive()).default([]).describe('Ticket ids on the target board that must be done before this one starts.'),
+      model: z.string().min(1).optional().describe('Model override; omit for the phase default.'),
+      effort: z.enum(EFFORT).optional().describe('Effort override; omit for the phase default.'),
+      feedback: z.boolean().optional().describe('true: the output is for the operator to review, so the ticket waits on their answer. false: never tagged feedback. Omitted: as create_ticket on your own board, never tagged on another.'),
     },
     async run(c, a) {
-      const { repo, name, entry, names } = registeredBoard(a.project);
-      if (same(repo, c.board.repo)) {
+      const target = registeredBoard(a.project);
+      const fields = { title: a.title, body: a.body, criteria: a.criteria, tags: a.tags, depends_on: a.depends_on, model: a.model, effort: a.effort, feedback: a.feedback };
+      if (same(target.repo, c.board.repo)) {
         if (!(c.as in TOOLS.create_ticket.access)) throw new Deny(`${an(c.grant.role)} may not create a ticket on its own board${ask(c.need)}`);
-        return { project: name, started: false, ticket: TOOLS.create_ticket.run(c, { title: a.title, body: a.body, criteria: a.criteria, tags: a.tags, depends_on: [] }) };
+        return { project: target.name, started: false, ticket: TOOLS.create_ticket.run(c, fields) };
       }
+      if (!unbound(c.as) && (a.model !== undefined || a.effort !== undefined)) throw new Deny(`${an(c.grant.role)} may not set model or effort; the ticket runs on the target board\x27s defaults`);
+      const bad = a.model && uncatalogued(a.model, null, target.repo);
+      if (bad) throw new Error(bad);
       const ref = c.grant.ticket_id ?? (c.grant.role === 'operator' ? 'operator' : 'brainstorm');
-      const from = `${basename(c.board.repo)} #${ref}`;
-      const f = { from, title: a.title, body: a.body, criteria: a.criteria, tags: a.tags ?? [] };
-      if (entry) return { project: name, started: false, ticket: await fileOn(entry, name, f) };
-      let db: DatabaseSync;
-      try {
-        db = openDb(repo);
-      } catch (e) {
-        throw new Error(`${name} could not be started: ${(e as Error).message}. Registered boards: ${names}`);
+      const f = { ...fields, from: `${basename(c.board.repo)} #${ref}`, tags: a.tags ?? [] };
+      const { started, out } = await onBoard(target, (file) => file(f));
+      return { project: target.name, started, ticket: out };
+    },
+  }),
+
+  move_to_board: tool({
+    description:
+      'Move Backlog tickets of this board to the Backlog of another registered board, for work that belongs to that project. ' +
+      'Each new ticket keeps the title, criteria, tags, model and effort; its body starts "Moved from <this repo folder> #<id>", then the old body, then the old ticket\x27s notes as context. ' +
+      'Give several ids to move an ordered set: their links to each other are kept on the target board. A link to a ticket left behind is dropped and listed in dropped. ' +
+      'Once every ticket is filed, the originals are deleted from this board. Refused, with nothing moved, when a ticket is not in Backlog or has attachments, when a ticket left behind depends on one being moved, or when the target is this board. ' +
+      'project is as in file_on_board. Returns the board name, started, moved (old id and new ticket, in filing order) and dropped.',
+    access: { planner: 'Backlog tickets', operator: 'Backlog tickets' },
+    level: 3,
+    input: {
+      ticket_ids: z.array(z.number().int().positive()).min(1).describe('Backlog tickets on this board to move.'),
+      project: z.string().min(1).describe('Folder name or absolute path of the target project, as in projects.json.'),
+    },
+    async run(c, a) {
+      const ids = [...new Set(a.ticket_ids)];
+      c.ticket = ids[0];
+      const target = registeredBoard(a.project);
+      if (same(target.repo, c.board.repo)) throw new Deny('the target is this board; move_to_board moves tickets to another board');
+      for (const id of ids) {
+        const t = readTicket(c.db, id);
+        if (t.status !== 'backlog') throw new Deny(`ticket ${id} is in ${t.status}; only a Backlog ticket can be moved`);
+        if (attachments(c.board.repo, id).length) throw new Deny(`ticket ${id} has attachments; the operator moves it from the board`);
+        const left = (c.db.prepare('SELECT ticket_id FROM ticket_deps WHERE depends_on_id = ? ORDER BY ticket_id').all(id) as { ticket_id: number }[])
+          .map((d) => d.ticket_id).filter((d) => !ids.includes(d));
+        if (left.length) throw new Deny(`${left.map((d) => `#${d}`).join(', ')} on this board depend${left.length === 1 ? 's' : ''} on #${id}; move ${left.length === 1 ? 'it' : 'them'} too or remove #${id} from their depends on list first`);
       }
-      try {
-        db.exec('PRAGMA busy_timeout = 5000');
-        return { project: name, started: true, ticket: readTicket(db, fileTicket(db, f)) };
-      } finally {
-        db.close();
-      }
+      const order: number[] = [];
+      const visit = (id: number) => {
+        if (order.includes(id)) return;
+        for (const d of depsOf(c.db, id)) if (ids.includes(d)) visit(d);
+        order.push(id);
+      };
+      ids.forEach(visit);
+      const dropped = order.flatMap((id) => depsOf(c.db, id).filter((d) => !ids.includes(d)).map((d) => ({ ticket_id: id, depends_on: d })));
+      const here = basename(c.board.repo);
+      const filed = new Map<number, { id: number }>();
+      const { started } = await onBoard(target, async (file) => {
+        for (const id of order) {
+          const t = readTicket(c.db, id) as unknown as { title: string; body: string; criteria: string; tags: string; model: string | null; effort: string | null };
+          const notes = c.db.prepare('SELECT role, kind, body, created_at FROM notes WHERE ticket_id = ? ORDER BY id').all(id) as { role: string; kind: string; body: string; created_at: string }[];
+          const context = notes.length
+            ? `\n\n## Notes from ${here} #${id}\n\n${notes.map((n) => `### ${n.kind} (${n.role}, ${n.created_at.slice(0, 10)})\n\n${n.body}`).join('\n\n')}`
+            : '';
+          try {
+            filed.set(id, await file({
+              from: `${here} #${id}`, moved: true, title: t.title, body: `${t.body}${context}`, criteria: t.criteria, tags: t.tags,
+              depends_on: depsOf(c.db, id).filter((d) => ids.includes(d)).map((d) => filed.get(d)!.id),
+              model: t.model ?? undefined, effort: t.effort ?? undefined,
+            }));
+          } catch (e) {
+            const done = [...filed].map(([from, t]) => `#${from} as #${t.id}`).join(', ');
+            throw new Error(`${(e as Error).message}. Moving #${id} failed; nothing was deleted here${done ? `; already filed on ${target.name}: ${done}` : ''}`);
+          }
+        }
+      });
+      for (const id of [...order].reverse()) deleteTicket(c.board, id);
+      return { project: target.name, started, moved: order.map((id) => ({ from: id, ticket: filed.get(id) })), dropped };
     },
   }),
 
