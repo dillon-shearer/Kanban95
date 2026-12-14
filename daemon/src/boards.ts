@@ -105,7 +105,7 @@ export function hostedMap(shell: number | null | undefined): Record<string, bool
   return Object.fromEntries(readProjects().map((p) => [p.path, shell != null && live.some((e) => same(e.repo, p.path) && e.shell === shell)]));
 }
 
-export interface Filing { from: string; title: string; body: string; criteria: string; tags: string[] }
+export interface Filing { from: string; title: string; body: string; criteria: string; tags: unknown; depends_on?: number[]; model?: string; effort?: string; feedback?: boolean; moved?: boolean }
 export interface Message { from: string; role: string; ticket_id: number; text: string }
 
 export function registeredBoard(project: string): { repo: string; name: string; entry?: Entry; names: string } {

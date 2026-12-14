@@ -18,7 +18,8 @@ A refused call returns a tool error whose text says why and, for `move_ticket`, 
 |------|---|---|---|---|
 | create_ticket | yes | yes, Backlog follow-up, no model/effort/targets | no | yes |
 | bootstrap_board | once per board | no | no | once per board |
-| file_on_board | yes | yes; own board as create_ticket | other boards only | yes |
+| file_on_board | yes | yes, no model/effort; own board as create_ticket | other boards only, no model/effort | yes |
+| move_to_board | Backlog tickets | no | no | Backlog tickets |
 | request_board | yes | yes | no | yes |
 | send_feedback | yes | yes | yes | yes |
 | update_ticket | any ticket | own and its edit targets, body/criteria only; its Backlog follow-ups, title/body/criteria/tags/depends_on | no | any ticket |
@@ -51,7 +52,7 @@ A worker or tester grant reaches further when the operator raises its ticket's `
 - 0: the role's cells above.
 - 1: `move_ticket` any ticket to backlog (a reset) or in_progress (a launch, or a failed test from testing), with the operator's lifecycle guards.
 - 2: also `move_ticket` any running ticket to done without a tester pass; its sessions end and no merge is queued (docs/LIFECYCLE.md → Agent moves under a level).
-- 3: also the operator's cell for `update_ticket`, `delete_ticket`, `set_model`, `add_note`, `message_ticket`, `post_deliverable`.
+- 3: also the operator's cell for `move_to_board`, `update_ticket`, `delete_ticket`, `set_model`, `add_note`, `message_ticket`, `post_deliverable`.
 - 4: the operator's cell for every tool, `move_ticket` to testing included. A worker still never gets `report_test`; `ask_operator`, and a tester's `report_test`, stay on its own ticket.
 
 `read_all` on the ticket, or `workers_read: "all"` in settings.json, lets its worker and tester `get_ticket` and `list_tickets` every ticket. `targets` on the ticket (`ticket_targets`, set by the planner or operator, never by its own worker) name tickets its worker and tester may `get_ticket` and `list_tickets` without depending on them; a target with `edit` also lets the worker `update_ticket` that ticket's body and criteria. A refusal that a higher level would lift ends with "ask for level N with request_permission". Only the operator sets a level or `read_all` (docs/SECURITY.md → MCP).
@@ -82,7 +83,7 @@ No arguments.
 
 ### file_on_board
 
-File a ticket on another Kanban95 board registered on this machine, for a bug or gap in that project you hit and cannot fix here. project is the folder name or absolute path as listed in projects.json. The ticket lands in the Backlog of that board with no model or effort, its body starting "Filed from <this repo folder> #<your ticket>". A board that is not running is opened for the call and closed again; a running board stays running. An unregistered name or a board whose folder is gone fails and names the registered boards. Filing on your own board is create_ticket with the limits of your role. Returns the board name, started (true when the board was not running and was opened and closed for this call) and the new ticket.
+File a ticket on another Kanban95 board registered on this machine, for a bug or gap in that project you hit and cannot fix here. project is the folder name or absolute path as listed in projects.json. The ticket lands in the Backlog of that board, its body starting "Filed from <this repo folder> #<your ticket>". depends_on lists ticket ids on the target board, so a set of ordered tickets arrives linked; model, effort and feedback work as in create_ticket, with the same limits for your role (a worker or tester may not set model or effort). A board that is not running is opened for the call and closed again; a running board stays running. An unregistered name or a board whose folder is gone fails and names the registered boards. Filing on your own board is create_ticket with the limits of your role. Returns the board name, started (true when the board was not running and was opened and closed for this call) and the new ticket.
 
 | argument | type | required | description |
 |---|---|---|---|
@@ -91,6 +92,19 @@ File a ticket on another Kanban95 board registered on this machine, for a bug or
 | body | string | default `""` | What is wrong or missing and how you hit it, markdown. |
 | criteria | string | default `""` | Acceptance criteria, one checkable statement per line. |
 | tags | string[] | no | Grouping tags, each lowercase a-z, 0-9 and - only. |
+| depends_on | integer[] | default `[]` | Ticket ids on the target board that must be done before this one starts. |
+| model | string | no | Model override; omit for the phase default. |
+| effort | low \| medium \| high \| max | no | Effort override; omit for the phase default. |
+| feedback | boolean | no | true: the output is for the operator to review, so the ticket waits on their answer. false: never tagged feedback. Omitted: as create_ticket on your own board, never tagged on another. |
+
+### move_to_board
+
+Move Backlog tickets of this board to the Backlog of another registered board, for work that belongs to that project. Each new ticket keeps the title, criteria, tags, model and effort; its body starts "Moved from <this repo folder> #<id>", then the old body, then the old ticket's notes as context. Give several ids to move an ordered set: their links to each other are kept on the target board. A link to a ticket left behind is dropped and listed in dropped. Once every ticket is filed, the originals are deleted from this board. Refused, with nothing moved, when a ticket is not in Backlog or has attachments, when a ticket left behind depends on one being moved, or when the target is this board. project is as in file_on_board. Returns the board name, started, moved (old id and new ticket, in filing order) and dropped.
+
+| argument | type | required | description |
+|---|---|---|---|
+| ticket_ids | integer[] | yes | Backlog tickets on this board to move. |
+| project | string | yes | Folder name or absolute path of the target project, as in projects.json. |
 
 ### request_board
 
