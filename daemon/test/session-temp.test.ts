@@ -62,18 +62,19 @@ afterEach(async () => {
 });
 
 describe('session temp folder', () => {
-  it('sets TEMP, TMP and TMPDIR to <data folder>/tmp/<repo key>/<session key>, made before the agent starts and gone after it ends', async () => {
+  it('sets TEMP, TMP and TMPDIR to <local home>/tmp/<repo key>/<session key>, not under the data folder, made before the agent starts and gone after it ends', async () => {
     mkdirSync(localHome(), { recursive: true });
     writeFileSync(pointerPath(), data + '\n');
     srv = await start({ repo });
     srv.db.prepare("INSERT INTO tickets (id, title, body, criteria) VALUES (7, 'T', 'b', 'c')").run();
     const s = launch();
     await waitFor(() => s.scrollback().includes('FAKE UP'));
-    const dir = join(data, 'tmp', repoKey(repo), String(s.key));
+    const dir = join(localHome(), 'tmp', repoKey(repo), String(s.key));
     const out = fakeOut(s);
     for (const k of ['TEMP', 'TMP', 'TMPDIR']) expect(envOf(out.env, k)).toBe(dir);
     expect(out.tempExists).toBe(true);
-    expect(dir.startsWith(localHome())).toBe(false);
+    expect(dir.startsWith(data)).toBe(false);
+    expect(existsSync(join(data, 'tmp'))).toBe(false);
     writeFileSync(join(dir, 'scratch.txt'), 'x');
     killTree(s.pty);
     await s.done;

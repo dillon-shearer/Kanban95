@@ -14,7 +14,7 @@ import { mark, who } from './memlog.js';
 import { saveOutput } from './output.js';
 import { childEnv, cmdSafe, lastLines, spawnPty } from './pty.js';
 import { fill, loadTemplate, TEMPLATES, type TicketTemplate } from './templates.js';
-import { BadConfig, dataHome, readConfig, repoKey, type Cli, type Effort } from './settings.js';
+import { BadConfig, localHome, readConfig, repoKey, type Cli, type Effort } from './settings.js';
 import { operatorMcpServers } from './extra-mcp.js';
 import { preTrustClaude } from './trust.js';
 
@@ -133,7 +133,7 @@ export const sessionsOf = (ticketId: number) => [...sessions.values()].filter((s
 
 const sessionDir = (repo: string, key: number) => join(repo, '.kanban95', 'sessions', String(key));
 
-export const tempRoot = (repo: string) => join(dataHome(), 'tmp', repoKey(repo));
+export const tempRoot = (repo: string) => join(localHome(), 'tmp', repoKey(repo).replace(/[^A-Za-z0-9._-]/g, '_'));
 
 function makeTemp(repo: string, name: string) {
   const dir = join(tempRoot(repo), name);
