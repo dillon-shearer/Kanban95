@@ -88,7 +88,8 @@ export function brainFor(db: DatabaseSync, text: string, limit = BRAIN_LIMIT, ch
 
 /**
  * Notes of `kinds` written since the latest execute run started; older cycles are left out. The worker gets the failures of the
- * attempt now being retried; the tester also gets the worker's decisions and summary, its evidence when the diff is empty.
+ * attempt now being retried; the tester also gets the worker's decisions and summary, its evidence when the diff is empty. Both get
+ * the message notes message_ticket left since then, so one sent while no session ran reaches the next.
  */
 function attemptNotes(db: DatabaseSync, ticketId: number, kinds: string[]): string {
   const rows = db.prepare(`
@@ -96,7 +97,7 @@ function attemptNotes(db: DatabaseSync, ticketId: number, kinds: string[]): stri
     WHERE ticket_id = ? AND kind IN (${kinds.map(() => '?').join(',')})
       AND created_at >= coalesce((SELECT max(started_at) FROM runs WHERE ticket_id = ? AND phase = 'execute'), '')
     ORDER BY id`).all(ticketId, ...kinds, ticketId) as { role: string; kind: string; body: string }[];
-  return rows.map((r) => bullet(kinds.length > 1 ? `[${r.role} ${r.kind}] ` : `[${r.role}] `, r.body)).join('\n');
+  return rows.map((r) => bullet(kinds.includes('summary') || r.kind === 'message' ? `[${r.role} ${r.kind}] ` : `[${r.role}] `, r.body)).join('\n');
 }
 
 /** The files the operator attached, by absolute path, for the agent to open with its own file reader. Empty when none. */
@@ -147,7 +148,7 @@ export function buildContext(db: DatabaseSync, repo: string, ticketId: number | 
     ticket: [`#${t.id} ${t.title}\n\n${t.body}`.trimEnd(), t.tags.split(' ').includes(FEEDBACK) && FEEDBACK_LINE, attachmentList(repo, t.id)].filter(Boolean).join('\n\n'),
     criteria: orNone(t.criteria),
     brain: orNone(brainFor(db, `${t.title} ${t.body}`, opts.brainLimit, opts.brainChars, opts.global)),
-    notes: orNone(attemptNotes(db, t.id, role === 'tester' ? ['decision', 'summary', 'failure'] : ['failure'])),
+    notes: orNone(attemptNotes(db, t.id, role === 'tester' ? ['decision', 'summary', 'failure', 'message'] : ['failure', 'message'])),
     retry: String(t.retry),
     diff,
     base: opts.base ?? '(none)',

@@ -22,6 +22,8 @@ The worker's decision and summary notes are its account and evidence; check them
 
 {{notes}}
 
+A `message` note, or a line typed into this terminal starting `[message from ...]`, is sent to this ticket by a planner or the operator, from this board or another; take what it says into the work.
+
 Retry count: {{retry}} (after 3 failed retries the ticket stops and goes to the operator).
 
 ## The change under test
