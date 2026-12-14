@@ -14,7 +14,7 @@ import { hasBranch, ticketDiff } from './git.js';
 import { audit, revoke, verify } from './grants.js';
 import { cancelSetup, killGrantSession, killSession, sessions, sessionsOf, settingUp, type Session } from './launcher.js';
 import { answer, apply, brainstorm, BUMPS, changed, contextGlobs, events, housekeeping, isKanban95, operator, pushBase, Refused, release, releaseInfo, releaseOn, releasePending, relaunch, restartBoard, runnerState, setRunner, tick, ticketBase, type Board, type Bump } from './lifecycle.js';
-import { addOverride, BadConfig, boardHome, dropOverride, gone, globalPath, isOverridable, knownModels, project, projectPath, projectsPath, readConfig, readProjects, setBoardHome, uncatalogued, writeConfig, writeLastBoard, writePreferences, writeProjects, writeSnippets, type OverridableName } from './settings.js';
+import { addOverride, BadConfig, boardHome, dropOverride, EFFORT, gone, globalPath, isOverridable, knownModels, project, projectPath, projectsPath, readConfig, readProjects, setBoardHome, uncatalogued, writeConfig, writeLastBoard, writePreferences, writeProjects, writeSnippets, type Effort, type OverridableName } from './settings.js';
 import { isStale, resetTemplate, templatePath, TEMPLATES, unknownVar, VARS, writeTemplate, type TemplateName } from './templates.js';
 import { bootstrap } from './bootstrap.js';
 import { trustStatus, untrustClaude } from './trust.js';
@@ -974,12 +974,25 @@ export async function receiveRecording(board: Board, req: IncomingMessage, res: 
   }
 }
 
-export function fileTicket(db: DatabaseSync, f: { from: string; title: string; body: string; criteria: string; tags: unknown }): number {
-  const r = db.prepare('INSERT INTO tickets (title, body, criteria, tags) VALUES (?, ?, ?, ?)')
-    .run(f.title, `Filed from ${f.from}\n\n${f.body}`, f.criteria, normaliseTags(f.tags));
-  const id = Number(r.lastInsertRowid);
-  audit(db, { grant_id: null, ticket_id: id, tool: 'boards.file', args: { from: f.from, title: f.title }, outcome: 'ok' });
-  return id;
+export interface Filed { from: string; title: string; body: string; criteria: string; tags: unknown; depends_on?: unknown; model?: unknown; effort?: unknown; feedback?: unknown; moved?: unknown }
+
+export function fileTicket(db: DatabaseSync, f: Filed): number {
+  const deps = f.depends_on ?? [];
+  if (!Array.isArray(deps) || !deps.every((d) => Number.isInteger(d) && d > 0)) throw new HttpError(400, 'depends_on must be an array of ticket ids');
+  for (const d of deps) if (!db.prepare('SELECT 1 FROM tickets WHERE id = ?').get(d)) throw new HttpError(400, `depends_on ${d} is not a ticket on this board`);
+  if (f.model !== undefined && (typeof f.model !== 'string' || !f.model)) throw new HttpError(400, 'model must be a string');
+  if (f.effort !== undefined && !EFFORT.includes(f.effort as Effort)) throw new HttpError(400, `effort must be one of ${EFFORT.join(', ')}`);
+  if (f.feedback !== undefined && typeof f.feedback !== 'boolean') throw new HttpError(400, 'feedback must be true or false');
+  if (f.moved !== undefined && typeof f.moved !== 'boolean') throw new HttpError(400, 'moved must be true or false');
+  const tags = f.feedback === undefined ? normaliseTags(f.tags) : feedbackTags(normaliseTags(f.tags), `${f.title}\n${f.body}\n${f.criteria}`, f.feedback);
+  return transaction(db, () => {
+    const r = db.prepare('INSERT INTO tickets (title, body, criteria, tags, model, effort) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(f.title, `${f.moved ? 'Moved' : 'Filed'} from ${f.from}\n\n${f.body}`, f.criteria, tags, (f.model as string | undefined) ?? null, (f.effort as string | undefined) ?? null);
+    const id = Number(r.lastInsertRowid);
+    setDeps(db, id, deps);
+    audit(db, { grant_id: null, ticket_id: id, tool: 'boards.file', args: { from: f.from, title: f.title }, outcome: 'ok' });
+    return id;
+  });
 }
 
 export async function receiveFeedback(board: Board, req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -1035,7 +1048,7 @@ export async function receiveFiling(board: Board, req: IncomingMessage, res: Ser
       return v ?? '';
     };
     if (!text('from').trim() || !text('title').trim()) throw new HttpError(400, 'from and title are required');
-    const id = fileTicket(db, { from: text('from'), title: text('title'), body: text('body'), criteria: text('criteria'), tags: f.tags ?? [] });
+    const id = fileTicket(db, { from: text('from'), title: text('title'), body: text('body'), criteria: text('criteria'), tags: f.tags ?? [], depends_on: f.depends_on, model: f.model, effort: f.effort, feedback: f.feedback, moved: f.moved });
     changed(id);
     tick(board);
     reply(res, { status: 201, body: readTicket(db, id) });

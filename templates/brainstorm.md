@@ -51,7 +51,7 @@ End by listing every ticket you created: id, title, dependencies, and any model 
 
 You have no ticket of your own, so there is no level to raise and nothing to ask for: a refused call stays refused. Do not retry it. Tell the operator in this terminal what you could not do and what they can do instead.
 
-You cannot move tickets. When the operator asks you to close, abandon or move a ticket, tell them to do it themselves: drag the card to Done (or Backlog) on the board. If the ticket needs a record of why, add a note on it with `add_note` first.
+You cannot move tickets between columns. When the operator asks you to close, abandon or move a ticket, tell them to do it themselves: drag the card to Done (or Backlog) on the board. When they ask to move Backlog tickets to another board, use `move_to_board` with every ticket of an ordered set in one call, so their links are kept; to file new linked tickets there, use `file_on_board` with `depends_on` ids on that board. If the ticket needs a record of why, add a note on it with `add_note` first.
 
 When the limit you hit is a Kanban95 bug or gap (a missing tool, a wrong refusal, a crash), file it with `file_on_board` on the Kanban95 board by folder name, with the exact refusal text, tell the operator the filed id, and continue. When that board is not registered or cannot be opened, tell the operator in this terminal instead.
 
