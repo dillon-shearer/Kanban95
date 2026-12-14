@@ -77,7 +77,7 @@ describe('session temp folder', () => {
     writeFileSync(join(dir, 'scratch.txt'), 'x');
     killTree(s.pty);
     await s.done;
-    expect(existsSync(dir)).toBe(false);
+    await waitFor(() => !existsSync(dir));
   });
 
   it('the janitor removes a temp folder whose session is not live and keeps a live session\'s', async () => {

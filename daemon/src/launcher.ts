@@ -1,7 +1,8 @@
 // Launches an agent CLI on a ticket: worktree, run row, grant, session dir, argv, pty. Tears it all down on exit or revoke.
 import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, readSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { homedir, userInfo } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
@@ -140,12 +141,25 @@ function makeTemp(repo: string, name: string) {
   return { dir, env: { TEMP: dir, TMP: dir, TMPDIR: dir } };
 }
 
-export function removeTempDir(repo: string, dir: string): string | undefined {
+export const deletingTemp = new Set<string>();
+
+export async function removeTempDir(repo: string, dir: string): Promise<string | undefined> {
+  let gone = dir;
   try {
-    unlinkLinks(repo, dir);
-    rmSync(dir, { recursive: true, force: true });
+    const aside = `${dir}.del-${randomUUID().slice(0, 8)}`;
+    try {
+      renameSync(dir, aside);
+      gone = aside;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    }
+    deletingTemp.add(gone);
+    unlinkLinks(repo, gone);
+    await rm(gone, { recursive: true, force: true });
   } catch (e) {
     return (e as Error).message;
+  } finally {
+    deletingTemp.delete(gone);
   }
 }
 
@@ -415,7 +429,7 @@ function spawnSession(d: Daemon, o: RunSettings & { sessionId?: string; resume?:
       if (r.runId !== null && scrollback !== null) saveOutput(repo, r.runId, scrollback);
     } finally {
       rmSync(dir, { recursive: true, force: true });
-      if (tmp) removeTempDir(repo, tmp);
+      if (tmp) void removeTempDir(repo, tmp);
     }
   };
 

@@ -6,7 +6,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { git, oldWorktreesRoot, removeWorktree, unlinkLinks, worktreePath, worktreesRoot } from './git.js';
 import { audit, revoke } from './grants.js';
 import { outputDir, outputPath, saveOutput } from './output.js';
-import { killTree, removeTempDir, sessions, settingUp, tempRoot } from './launcher.js';
+import { deletingTemp, killTree, removeTempDir, sessions, settingUp, tempRoot } from './launcher.js';
 import { missingHome, readProjects, repoKey } from './settings.js';
 
 const SCROLLBACK_DAYS = 30;
@@ -113,14 +113,13 @@ export function sweep(b: Board): Promise<void> {
   }
 
   const tmpRoot = missingHome() ? undefined : tempRoot(repo);
-  if (tmpRoot && existsSync(tmpRoot)) {
-    for (const name of readdirSync(tmpRoot)) {
-      const setup = Number(/^setup-(\d+)$/.exec(name)?.[1]);
-      if (setup ? settingUp(setup) : sessions.has(Number(name))) continue;
-      const error = removeTempDir(repo, join(tmpRoot, name));
-      log(db, null, 'janitor.tmp', { dir: join(tmpRoot, name), error }, error ? 'error' : 'ok');
-    }
-  }
+  const stale = tmpRoot && existsSync(tmpRoot) ? readdirSync(tmpRoot).filter((name) => {
+    const setup = Number(/^setup-(\d+)$/.exec(name)?.[1]);
+    return !deletingTemp.has(join(tmpRoot!, name)) && !(setup ? settingUp(setup) : sessions.has(Number(name)));
+  }).map((name) => join(tmpRoot!, name)) : [];
+  const temps = Promise.all(stale.map((dir) => removeTempDir(repo, dir).then((error) => {
+    log(db, null, 'janitor.tmp', { dir, error }, error ? 'error' : 'ok');
+  }))).catch(() => {});
 
   const now = new Date().toISOString();
   const liveGrants = new Set(live.map((s) => s.grantId));
@@ -160,7 +159,7 @@ export function sweep(b: Board): Promise<void> {
   const { page_count: pages, freelist_count: free } = db.prepare('SELECT * FROM pragma_page_count(), pragma_freelist_count()').get() as { page_count: number; freelist_count: number };
   if (free * 4 > pages) db.exec('VACUUM');
   db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
-  return processes;
+  return Promise.all([processes, temps]).then(() => {});
 }
 
 /**
