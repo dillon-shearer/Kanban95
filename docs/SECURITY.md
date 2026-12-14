@@ -143,6 +143,7 @@ With `push_after_merge` on (default, `~/.kanban95/settings.json`), the merge que
 - **The operator's credentials, never the board's.** Git authenticates with whatever the operator's git uses (credential helper, SSH agent). The board does not read, store, pass or log them. It sets `GIT_TERMINAL_PROMPT=0` so a missing credential fails instead of prompting, and puts git's stderr in the ticket's failure note with any `user:token@` in a URL blanked to `***@`.
 - **Only the configured upstream.** The remote and branch come from `branch.<base>.remote` and `branch.<base>.merge`; a base with none is not pushed. Never a force push.
 - **Off switch.** Settings → Board → Git; off, nothing is pushed.
+- **New boards.** `request_board` only writes a row; the folder, `git init`, `gh repo create <name> --private|--public --source <folder> --remote origin` and the `projects.json` entry run only on the operator's Approve (`POST /api/board-requests/:id/approve`, shell secret, audited `boardRequests.approve`), one request at a time. `gh` uses the operator's own login; the board never reads or stores its token. The arguments go to `gh` as an argv list, never through a shell, and the repo name must match `[owner/]name` with letters, digits, `.`, `_` and `-`.
 
 ## Voice model
 

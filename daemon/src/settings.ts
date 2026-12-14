@@ -554,6 +554,21 @@ export function addProject(repo: string) {
   });
 }
 
+export const colourSchema = projectList.element.shape.colour;
+const colourKey = (c: Project['colour']) => (typeof c === 'number' ? String(c) : c.length === 4 ? `#${[...c.slice(1)].map((x) => x + x).join('')}`.toLowerCase() : c.toLowerCase());
+
+export const colourOwner = (colour: Project['colour'], list = readProjects()) => list.find((p) => colourKey(p.colour) === colourKey(colour))?.path;
+
+export function registerProject(path: string, colour: Project['colour']) {
+  locked(() => {
+    const list = readProjects();
+    if (list.some((p) => same(p.path, normal(path)))) throw new BadConfig(`projects.json: ${normal(path)} is listed already`);
+    const owner = colourOwner(colour, list);
+    if (owner) throw new BadConfig(`projects.json: colour ${colour} is used by ${basename(owner)} (${owner})`);
+    saveProjects([...list, { path: normal(path), colour }]);
+  });
+}
+
 /** This board's project. Unlisted (a broken file) reads as the default colour. */
 export function project(repo: string): Project & { name: string } {
   const path = normal(repo);

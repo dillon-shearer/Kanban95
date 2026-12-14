@@ -1,6 +1,6 @@
 import './home.ts';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
@@ -20,6 +20,13 @@ const api = (method: string, path: string, body?: unknown) =>
   fetch(`http://127.0.0.1:${srv.port}/api${path}`, { method, headers: { 'content-type': 'application/json', cookie: `k95=${srv.secret}` }, body: body === undefined ? undefined : JSON.stringify(body) });
 const duration = (file: string) => Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { encoding: 'utf8', windowsHide: true }).trim());
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const writing = async (file: string, data = true) => {
+  for (let i = 0; i < 300; i++) {
+    if (existsSync(file) && (!data || statSync(file).size > 0)) return;
+    await wait(100);
+  }
+  throw new Error(`${file} not written after 30 s`);
+};
 const markers = (folder: string) => JSON.parse(readFileSync(join(out, folder, 'markers.json'), 'utf8'));
 const idle = async () => {
   for (let i = 0; i < 600; i++) {
@@ -98,8 +105,10 @@ it.runIf(live)('pause closes raw.mkv into a segment, resume records raw-2.mkv on
   expect((await api('POST', '/recording/start')).status).toBe(200);
   const [folder] = readdirSync(out).filter((f) => !before.has(f));
   await refused('/recording/resume', /already recording/);
+  await writing(join(out, folder, 'raw.mkv'));
   await wait(1500);
-  expect((await (await api('POST', '/recording/mode', { mode: 'fast' })).json()).mode).toBe('fast');
+  const fast = await (await api('POST', '/recording/mode', { mode: 'fast' })).json();
+  expect(fast.mode, `${fast.error} ${readFileSync(join(out, folder, 'recording.log'), 'utf8')}`).toBe('fast');
   await wait(500);
   const p = await api('POST', '/recording/pause');
   expect(p.status).toBe(200);
@@ -113,16 +122,17 @@ it.runIf(live)('pause closes raw.mkv into a segment, resume records raw-2.mkv on
   expect(await (await api('GET', '/recording')).json()).toMatchObject({ state: 'paused', started: null, elapsed: seconds });
   await refused('/recording/mode', /paused/, { mode: 'regular' });
 
+  const resumed = Date.now();
   const r = await api('POST', '/recording/resume');
   expect(r.status).toBe(200);
   expect(await r.json()).toMatchObject({ state: 'recording', mode: 'regular', elapsed: seconds });
   expect(markers(folder).marks.at(-1)).toEqual({ t: seconds, mode: 'regular' });
+  await writing(join(out, folder, 'raw-2.mkv'), false);
   await wait(1500);
-  expect(existsSync(join(out, folder, 'raw-2.mkv'))).toBe(true);
   await api('POST', '/recording/mode', { mode: 'fast' });
   const t = markers(folder).marks.at(-1).t;
   expect(t).toBeGreaterThan(seconds);
-  expect(t).toBeLessThan(seconds + 5);
+  expect(t).toBeLessThan(seconds + (Date.now() - resumed) / 1000 + 1);
 
   expect((await api('POST', '/recording/stop')).status).toBe(200);
   const done = await idle();
@@ -137,6 +147,7 @@ it.runIf(live)('closing the board while recording leaves the folder paused, and 
   const before = new Set(readdirSync(out));
   expect((await api('POST', '/recording/start')).status).toBe(200);
   const [folder] = readdirSync(out).filter((f) => !before.has(f));
+  await writing(join(out, folder, 'raw.mkv'));
   await wait(1500);
   await srv.close();
   const m = markers(folder);

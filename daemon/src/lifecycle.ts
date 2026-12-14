@@ -300,7 +300,7 @@ export function typed(b: Board, s: Session, line = '') {
  * Text, then Enter as its own write: Claude Code reads one burst as a paste, where \r is a newline, not Enter.
  * ponytail: fixed 300 ms gap, a very slow pty may still merge the two; upgrade is to wait for the echo before Enter.
  */
-function typeLine(s: Session, text: string) {
+export function typeLine(s: Session, text: string) {
   s.pty.write(text);
   setTimeout(() => s.pty.write('\r'), 300);
 }

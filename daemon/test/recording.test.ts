@@ -1,6 +1,6 @@
 import './home.ts';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -33,6 +33,14 @@ const api = (method: string, path: string, body?: unknown) =>
 const hasFfmpeg = spawnSync('ffmpeg', ['-version'], { windowsHide: true }).status === 0;
 const duration = (file: string) => Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { encoding: 'utf8', windowsHide: true }).trim());
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const writing = async (dir: string) => {
+  for (let i = 0; i < 300; i++) {
+    const [stamp] = existsSync(dir) ? readdirSync(dir) : [];
+    if (stamp && existsSync(join(dir, stamp, 'raw.mkv')) && statSync(join(dir, stamp, 'raw.mkv')).size > 0) return;
+    await wait(100);
+  }
+  throw new Error(`no raw.mkv with data in ${dir} after 30 s`);
+};
 const idle = async () => {
   for (let i = 0; i < 600; i++) {
     const body = await (await api('GET', '/recording')).json();
@@ -239,12 +247,14 @@ it.runIf(hasFfmpeg && process.platform === 'win32')('records the desktop, sends 
     expect(r.status, body.error).toBe(200);
     expect(body.state).toBe('recording');
     expect((await api('POST', '/recording/start')).status).toBe(409);
+    await writing(dir);
     await wait(1500);
     const [stamp] = readdirSync(dir);
     expect(stamp).toMatch(/^\d{4}-\d\d-\d\d \d\d-\d\d$/);
     expect(existsSync(join(dir, stamp, 'raw.mkv'))).toBe(true);
     expect(existsSync(join(dir, stamp, 'markers.json'))).toBe(true);
-    expect((await (await api('POST', '/recording/mode', { mode: 'fast' })).json()).mode).toBe('fast');
+    const fast = await (await api('POST', '/recording/mode', { mode: 'fast' })).json();
+    expect(fast.mode, `${fast.error} ${readFileSync(join(dir, stamp, 'recording.log'), 'utf8')}`).toBe('fast');
     await api('POST', '/recording/mode', { mode: 'fast' });
     await wait(1500);
     expect((await (await api('POST', '/recording/stop')).json()).state).toBe('rendering');

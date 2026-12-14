@@ -19,6 +19,7 @@ A refused call returns a tool error whose text says why and, for `move_ticket`, 
 | create_ticket | yes | yes, Backlog follow-up, no model/effort/targets | no | yes |
 | bootstrap_board | once per board | no | no | once per board |
 | file_on_board | yes | yes; own board as create_ticket | other boards only | yes |
+| request_board | yes | yes | no | yes |
 | send_feedback | yes | yes | yes | yes |
 | update_ticket | any ticket | own and its edit targets, body/criteria only; its Backlog follow-ups, title/body/criteria/tags/depends_on | no | any ticket |
 | delete_ticket | Backlog, no notes or runs | its Backlog follow-ups | no | Backlog, no notes or runs |
@@ -89,6 +90,17 @@ File a ticket on another Kanban95 board registered on this machine, for a bug or
 | body | string | default `""` | What is wrong or missing and how you hit it, markdown. |
 | criteria | string | default `""` | Acceptance criteria, one checkable statement per line. |
 | tags | string[] | no | Grouping tags, each lowercase a-z, 0-9 and - only. |
+
+### request_board
+
+Ask the operator to create a new board: a folder, a git repository in it, its entry in projects.json with a wallpaper colour, and optionally a new GitHub repo set as its origin remote. Call it only when the operator told you to make a new project or board. Nothing is created by the call: the request waits in the operator's Inbox with Approve and Refuse, and the answer is typed into your session as one line starting "[request_board <id> approved|refused|failed: ...]". On approval the folder is made if missing, git init runs if it is not a repo (with a first commit), the GitHub repo is created with the operator's own gh login when asked, and the board is listed; then file_on_board with the new folder name works. Refused when path is not absolute, is a file, or is already a board, when the colour is used by another board (the refusal names it), and while an earlier request for the same path waits. Returns the request with its id and status pending.
+
+| argument | type | required | description |
+|---|---|---|---|
+| path | string | yes | Absolute path of the new project folder; it may exist already. |
+| colour | string \| number | yes | Wallpaper colour: "#rgb" or "#rrggbb", or a hue 0 to 360. Must differ from every other board's. |
+| repo | { name: string, public: boolean } | no | Also create this GitHub repo and set it as the origin remote. Omit for a local-only board. |
+| reason | string | yes | What the board is for and that the operator asked for it, one line. |
 
 ### send_feedback
 

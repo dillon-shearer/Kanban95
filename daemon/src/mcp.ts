@@ -7,6 +7,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import * as z from 'zod';
 import { brainAdd, brainDelete, brainGet, brains, brainSearch, brainUpdate, deleteTicket, FEEDBACK, feedbackTags, fileTicket, normaliseTags, PERMISSION, permissionOf, readTicket, setDeps, setTargets, targetsOf, transaction } from './api.js';
+import { requestBoard } from './board-requests.js';
 import { bootstrap } from './bootstrap.js';
 import { BRAIN_BODY_MAX, openDb, SCOPES } from './db.js';
 import { attachments } from './attachments.js';
@@ -16,7 +17,7 @@ import { MAX_OFFICE_FILE, MAX_OFFICE_TEXT, OFFICE_EXTS, readOffice } from './off
 import { addFeedback, FAILURE_MODES, FEEDBACK_DETAILS_MAX, FEEDBACK_TYPES, TASK_CATEGORIES, type Report } from './feedback.js';
 import { audit, live, verify, type Grant, type Role } from './grants.js';
 import { answer, apply, changed, openQuestion, OPERATOR_TERMINAL, PROMPT_ASK, Refused, tick, type Board } from './lifecycle.js';
-import { EFFORT, readConfig, same, uncatalogued } from './settings.js';
+import { colourSchema, EFFORT, readConfig, same, uncatalogued } from './settings.js';
 
 const STATUS = ['backlog', 'in_progress', 'testing', 'done'] as const;
 /** Where each role may move a ticket: its own, or for the operator any. The planner never moves anything. */
@@ -223,6 +224,27 @@ export const TOOLS: Record<string, Tool<z.ZodRawShape>> = {
       } finally {
         db.close();
       }
+    },
+  }),
+
+  request_board: tool({
+    description:
+      'Ask the operator to create a new board: a folder, a git repository in it, its entry in projects.json with a wallpaper colour, and optionally a new GitHub repo set as its origin remote. ' +
+      'Call it only when the operator told you to make a new project or board. Nothing is created by the call: the request waits in the operator\x27s Inbox with Approve and Refuse, and the answer is typed into your session as one line starting "[request_board <id> approved|refused|failed: ...]". ' +
+      'On approval the folder is made if missing, git init runs if it is not a repo (with a first commit), the GitHub repo is created with the operator\x27s own gh login when asked, and the board is listed; then file_on_board with the new folder name works. ' +
+      'Refused when path is not absolute, is a file, or is already a board, when the colour is used by another board (the refusal names it), and while an earlier request for the same path waits. Returns the request with its id and status pending.',
+    access: { planner: 'yes', worker: 'yes', operator: 'yes' },
+    input: {
+      path: z.string().min(1).describe('Absolute path of the new project folder; it may exist already.'),
+      colour: colourSchema.describe('Wallpaper colour: "#rgb" or "#rrggbb", or a hue 0 to 360. Must differ from every other board\x27s.'),
+      repo: z.object({
+        name: z.string().min(1).describe('GitHub repo name, or owner/name for an organisation.'),
+        public: z.boolean().default(false).describe('true for a public repo; private by default.'),
+      }).optional().describe('Also create this GitHub repo and set it as the origin remote. Omit for a local-only board.'),
+      reason: z.string().min(1).describe('What the board is for and that the operator asked for it, one line.'),
+    },
+    run(c, a) {
+      return requestBoard(c.db, c.grant, a);
     },
   }),
 

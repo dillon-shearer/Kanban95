@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { agentsMap, askShell, attentionMap, focusProject, hostedMap, keyOk, missingMap, NotListed, openProject, othersHosted, runningMap, tellShell } from './boards.js';
+import { approveRequest, pendingRequests, refuseRequest } from './board-requests.js';
 import { attachmentDir, attachments, MAX_ATTACHMENT, safeName, saveAttachment } from './attachments.js';
 import { hasOutput, readOutput } from './output.js';
 import { dismissDeliverable, listDeliverables, openDeliverable } from './deliverables.js';
@@ -480,6 +481,10 @@ const routes: [method: string, path: RegExp, mutation: string | null, handler: (
         AND (n.kind = 'failure' OR NOT EXISTS (SELECT 1 FROM notes a WHERE a.ticket_id = n.ticket_id AND a.kind = 'answer' AND a.id > n.id))
       ORDER BY n.id`).all() as { kind: string; body: string }[]).map((n) => ({ ...n, permission: n.kind === 'question' ? permissionOf(n.body) : null })),
   })],
+  ['GET', /^\/api\/board-requests$/, null, ({ db }) => ({ status: 200, body: pendingRequests(db) })],
+  ['POST', /^\/api\/board-requests\/(\d+)\/approve$/, 'boardRequests.approve', async ({ board, params }) => ({ status: 200, body: await approveRequest(board, Number(params[0])) })],
+  ['POST', /^\/api\/board-requests\/(\d+)\/refuse$/, 'boardRequests.refuse', ({ board, params, body }) =>
+    ({ status: 200, body: refuseRequest(board, Number(params[0]), typeof body.reason === 'string' ? body.reason : '') })],
   ['GET', /^\/api\/deliverables$/, null, ({ db }) => ({ status: 200, body: listDeliverables(db) })],
   ['DELETE', /^\/api\/deliverables$/, 'deliverables.dismiss', ({ db, body }) => {
     if (!dismissDeliverable(db, String(body.folder))) throw new HttpError(404, 'no such entry');

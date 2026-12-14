@@ -149,6 +149,9 @@ The REST API presents `read_all` as a boolean, the three flags as `flags: { need
 ### ticket_targets
 `(ticket_id, target_id, edit)`, both ids FK to `tickets` with `ON DELETE CASCADE`, so deleting either ticket drops the row. `edit` is 0/1, default 0. A ticket cannot target itself. A target is a ticket this ticket's worker and tester may `get_ticket` and `list_tickets`; with `edit` its worker may also `update_ticket` the target's body and criteria (`docs/MCP.md` → Levels). It is not a dependency: it never blocks, orders or merges anything. Set by the planner or operator (`create_ticket`/`update_ticket` `targets`, or the Ticket window over `PATCH /api/tickets/:id`), never by the ticket's own worker. Added in `009-ticket-targets.sql`.
 
+### board_requests
+`(id, path, colour, repo_name, repo_public, reason, grant_id, role, ticket_id, status, result, created_at, decided_at)`: a new board an agent asked for with `request_board`, waiting for the operator. `path` is the absolute folder, `colour` the projects.json colour as text (`#rrggbb` or a hue), `repo_name` the GitHub repo to create (null for none), `repo_public` 0 or 1. `grant_id` (set-null on grant delete) finds the session the answer is typed into; `ticket_id` is the asking worker's ticket, null for a planner (not a foreign key). `status` is `pending`, `approved`, `refused` or `failed`; `result` is the line typed to the agent. Added in `013-board-requests.sql`; `daemon/src/board-requests.ts`.
+
 ### deliverables
 `(folder TEXT PK, ticket_id, title, merged_at)`: one Inbox entry per path an agent posted with the `post_deliverable` MCP tool. Merges add no rows; rows from before that change hold a folder relative to the repo root and still open. `post_deliverable` upserts one row for an absolute path to an existing folder or file, in the repo or outside it (a data root), stored resolved; a missing or relative path is refused. A second post of the same path overwrites the row (ticket, title, time). `merged_at` is the time of the post. `ticket_id` is not a foreign key and `title` is a copy, so the entry outlives the ticket. Dismiss deletes the row. A rendered recording is posted by the daemon with a null `ticket_id` (nullable since `011-deliverables-no-ticket.sql`) and the title `Recording <stamp> <speed>x`, `<stamp>` being the recording folder's name. Added in `010-deliverables.sql`; `daemon/src/deliverables.ts`.
 
@@ -213,6 +216,8 @@ A grant is live when `revoked_at IS NULL AND expires_at > now`. Rows are kept af
   - `attachments.add`
   - `attachments.remove`
   - `board.push`
+  - `boardRequests.approve`
+  - `boardRequests.refuse`
   - `brain.add`
   - `brain.delete`
   - `brain.update`
