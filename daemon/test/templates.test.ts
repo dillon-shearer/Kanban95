@@ -107,6 +107,18 @@ describe('templates', () => {
     for (const name of ['brainstorm', 'operator'] as TemplateName[]) expect(render(repo, name, ctx), name).not.toContain('How your turn ends');
   });
 
+  it('the planner settles choices up front, the worker takes defaults instead of asking, the tester does not fail a noted choice', () => {
+    const plan = render(repo, 'brainstorm', ctx), work = render(repo, 'execute', ctx), test = render(repo, 'test', ctx);
+    expect(plan).toMatch(/"Decisions and defaults" heading in every body/);
+    expect(plan).toMatch(/Never file a ticket that waits on the operator/);
+    expect(plan).not.toMatch(/record the open question/);
+    expect(work).toMatch(/Use `ask_operator` only for \(a\) an input file that is missing, or \(b\) before an action that cannot be undone or leaves the PC/);
+    expect(work).toMatch(/smallest reversible choice/);
+    expect(work).not.toMatch(/ask with `ask_operator` instead of guessing/);
+    expect(test).toMatch(/A choice the worker noted .* is not a failure/);
+    for (const out of [plan, work, test]) expect(out).toMatch(/^[\x20-\x7e\n]*$/);
+  });
+
   it('inserts values literally: a placeholder inside a value is not expanded', () => {
     writeFileSync(tpl('execute'), '{{brain}}|{{ticket}}');
     expect(render(repo, 'execute', { ...ctx, brain: '{{ticket}} {{transcript}} $&' })).toBe('{{ticket}} {{transcript}} $&|<ticket>');
