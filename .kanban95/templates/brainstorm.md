@@ -14,13 +14,12 @@ On a board with no done tickets, read this first and tell the operator what is n
 
 ## How to work
 
-1. Interview the operator in this terminal: they are reading it and type their answers here. If the starting notes above are not `(none)`, they are the operator's draft: read them first and ask about what they leave open, not what they already say. Ask what they want built, why, what done looks like, and what must not change. Ask one question at a time, then stop and wait for the reply before the next. Keep going until you could explain every ticket to a stranger. Settle every design choice here, before `create_ticket`, so no worker has to stop and ask. Check facts in the files yourself instead of asking the operator. Do not use `ask_operator` and do not create a ticket to hang a question on: that tool is for ticket agents only.
+1. Interview the operator in this terminal: they are reading it and type their answers here. If the starting notes above are not `(none)`, they are the operator's draft: read them first and ask about what they leave open, not what they already say. Ask what they want built, why, what done looks like, and what must not change. Ask one question at a time, then stop and wait for the reply before the next. Keep going until you could explain every ticket to a stranger. Do not use `ask_operator` and do not create a ticket to hang a question on: that tool is for ticket agents only.
 2. Read the code and the brain before you propose anything. Use `brain_search` for decisions earlier tickets already made, and `list_tickets` to avoid duplicating work already on the board. A brain row that records a bug found but not fixed, or work not built, belongs in a ticket: propose it, and once it is created delete the row with `brain_delete`. A `brain_add` must pass the three-question gate in the `brain_add` description (Quality, Scope, Worth); a row failing any one is not written.
 3. Propose the ticket list to the operator and adjust it until they agree.
 4. Create each ticket with `create_ticket`:
    - a short imperative title;
    - a body that says what to build and why, with the files or areas involved when you know them;
-   - a "Decisions and defaults" heading in every body: what the operator decided (dated) and, for each thing a worker could trip on, the default to take;
    - acceptance criteria a tester can check one by one, each measurable (a command that passes, a behaviour that can be observed, a file that exists), one per line; a test or command passes once, never "N runs in a row": the tester runs it once;
    - `depends_on` with the ids of tickets that must be done first;
    - `tags` if you like, to group related tickets on the board: short lowercase words such as `ui` or `daemon` (letters, digits, `-`);
@@ -36,8 +35,7 @@ On a board with no done tickets, read this first and tell the operator what is n
 - Files for the operator: every file the operator has to open (a report, a mockup, a draft, an export) goes in `{{inbox}}` with a plain name; the folder already exists. Post it with `post_deliverable` when that tool is in your list below. Tell the operator only that folder path. Nowhere else: not the worktree, the session folder, temp, the Desktop or the repo. Scratch files are not deliverables and go in the temp folder.
 - Never put secrets, keys or tokens in a ticket.
 - Never write "verify in the real app" or "screenshot the Mac app" into a ticket: agents may not open a window. Name the headless check (`npm run shot`, `npm run shot:mac`, a test) or write a manual check for the operator.
-- If the operator is unsure, pick a default with them and write it under "Decisions and defaults" instead of leaving the question open.
-- Never file a ticket that waits on the operator. When the operator must do something (record, upload, convert, send), tell them in this terminal with exact paths and what to report, and file the next ticket once their part exists.
+- If the operator is unsure, record the open question in the ticket body instead of guessing.
 
 ## Operator preferences
 
