@@ -7,7 +7,7 @@ import { git, oldWorktreesRoot, removeWorktree, unlinkLinks, worktreePath, workt
 import { audit, revoke } from './grants.js';
 import { outputDir, outputPath, saveOutput } from './output.js';
 import { deletingTemp, killTree, removeTempDir, sessions, settingUp, tempRoot } from './launcher.js';
-import { missingHome, readProjects, repoKey } from './settings.js';
+import { dataHome, missingHome, readProjects, repoKey } from './settings.js';
 
 const SCROLLBACK_DAYS = 30;
 export const SWEEP_MS = 24 * 60 * 60 * 1000;
@@ -112,11 +112,13 @@ export function sweep(b: Board): Promise<void> {
     }
   }
 
-  const tmpRoot = missingHome() ? undefined : tempRoot(repo);
-  const stale = tmpRoot && existsSync(tmpRoot) ? readdirSync(tmpRoot).filter((name) => {
+  const tmpRoot = tempRoot(repo);
+  const stale = existsSync(tmpRoot) ? readdirSync(tmpRoot).filter((name) => {
     const setup = Number(/^setup-(\d+)$/.exec(name)?.[1]);
-    return !deletingTemp.has(join(tmpRoot!, name)) && !(setup ? settingUp(setup) : sessions.has(Number(name)));
-  }).map((name) => join(tmpRoot!, name)) : [];
+    return !deletingTemp.has(join(tmpRoot, name)) && !(setup ? settingUp(setup) : sessions.has(Number(name)));
+  }).map((name) => join(tmpRoot, name)) : [];
+  const oldTmp = missingHome() ? undefined : join(dataHome(), 'tmp', repoKey(repo));
+  if (oldTmp && oldTmp !== tmpRoot && existsSync(oldTmp) && !deletingTemp.has(oldTmp)) stale.push(oldTmp);
   const temps = Promise.all(stale.map((dir) => removeTempDir(repo, dir).then((error) => {
     log(db, null, 'janitor.tmp', { dir, error }, error ? 'error' : 'ok');
   }))).catch(() => {});
