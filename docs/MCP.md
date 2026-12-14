@@ -27,6 +27,7 @@ A refused call returns a tool error whose text says why and, for `move_ticket`, 
 | set_model | any | no | no | any |
 | move_ticket | no | own → testing | own → done / in_progress | any → backlog / in_progress / testing / done |
 | add_note | any | own | own | any |
+| message_ticket | yes | own | own | yes |
 | get_ticket | yes | own + its deps + its targets + its follow-ups | own + its deps + its targets + its follow-ups | yes |
 | list_tickets | yes | own + its deps + its targets + its follow-ups | own + its deps + its targets + its follow-ups | yes |
 | brain_add | yes | yes | yes | yes |
@@ -51,7 +52,7 @@ A worker or tester grant reaches further when the operator raises its ticket's `
 - 0: the role's cells above.
 - 1: `move_ticket` any ticket to backlog (a reset) or in_progress (a launch, or a failed test from testing), with the operator's lifecycle guards.
 - 2: also `move_ticket` any running ticket to done without a tester pass; its sessions end and no merge is queued (docs/LIFECYCLE.md → Agent moves under a level).
-- 3: also the operator's cell for `move_to_board`, `update_ticket`, `delete_ticket`, `set_model`, `add_note`, `post_deliverable`.
+- 3: also the operator's cell for `move_to_board`, `update_ticket`, `delete_ticket`, `set_model`, `add_note`, `message_ticket`, `post_deliverable`.
 - 4: the operator's cell for every tool, `move_ticket` to testing included. A worker still never gets `report_test`; `ask_operator`, and a tester's `report_test`, stay on its own ticket.
 
 `read_all` on the ticket, or `workers_read: "all"` in settings.json, lets its worker and tester `get_ticket` and `list_tickets` every ticket. `targets` on the ticket (`ticket_targets`, set by the planner or operator, never by its own worker) name tickets its worker and tester may `get_ticket` and `list_tickets` without depending on them; a target with `edit` also lets the worker `update_ticket` that ticket's body and criteria. A refusal that a higher level would lift ends with "ask for level N with request_permission". Only the operator sets a level or `read_all` (docs/SECURITY.md → MCP).
@@ -180,6 +181,16 @@ Attach a note to a ticket. Kinds: plan (how you intend to do the work, post it b
 | ticket_id | integer | no | Ticket id. Worker and tester grants are bound to one ticket and may omit it; a planner or operator must give it. |
 | kind | plan \| decision \| failure \| summary | yes |  |
 | body | string | yes | Markdown. |
+
+### message_ticket
+
+Send text to a ticket on this board or on another Kanban95 board registered on this machine, for information that ticket's agent needs now. project is the folder name or absolute path as listed in projects.json. The text is kept on the ticket as a message note starting "From <this board> <role> session <id>" (and the ticket, for a ticket grant), and typed into every live agent session of that ticket as one line starting "[message from ...]". With no live session the agent reads the note on its next run. A board that is not running is opened for the call and closed again. A worker or tester may send only to its own ticket on its own board. Returns the board name, started (true when the board was not running), the note id and typed (how many live sessions got the line).
+
+| argument | type | required | description |
+|---|---|---|---|
+| project | string | yes | Folder name or absolute path of the target project, as in projects.json; this board's own name for one of its tickets. |
+| ticket_id | integer | no | Ticket id. Worker and tester grants are bound to one ticket and may omit it; a planner or operator must give it. |
+| text | string | yes | The message, at most 16000 characters. Newlines become spaces in the typed line; the note keeps them. |
 
 ### get_ticket
 

@@ -13,10 +13,11 @@ import { BRAIN_BODY_MAX, openDb, SCOPES } from './db.js';
 import { attachments } from './attachments.js';
 import { fileOn, registeredBoard, type Filing } from './boards.js';
 import { postDeliverable } from './deliverables.js';
+import { sessionsOf } from './launcher.js';
 import { MAX_OFFICE_FILE, MAX_OFFICE_TEXT, OFFICE_EXTS, readOffice } from './office.js';
 import { addFeedback, FAILURE_MODES, FEEDBACK_DETAILS_MAX, FEEDBACK_TYPES, TASK_CATEGORIES, type Report } from './feedback.js';
 import { audit, live, verify, type Grant, type Role } from './grants.js';
-import { answer, apply, changed, openQuestion, OPERATOR_TERMINAL, PROMPT_ASK, Refused, tick, type Board } from './lifecycle.js';
+import { answer, apply, changed, deliverMessage, openQuestion, OPERATOR_TERMINAL, PROMPT_ASK, Refused, tick, type Board } from './lifecycle.js';
 import { colourSchema, EFFORT, readConfig, same, uncatalogued } from './settings.js';
 
 const STATUS = ['backlog', 'in_progress', 'testing', 'done'] as const;
@@ -43,6 +44,7 @@ const WORKER_FIELDS = ['body', 'criteria'] as const;
 /** What a worker may edit on a follow-up a worker of its ticket created, while it is in Backlog. */
 const FOLLOWUP_FIELDS = ['title', 'body', 'criteria', 'tags', 'depends_on'] as const;
 const BRAIN_SEARCH_MAX = 50;
+const MESSAGE_MAX = 16_000;
 const VERSION: string = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../package.json'), 'utf8')).version;
 /** An id is per brain file, so a row is `scope` + `id`. */
 const scope = z.enum(SCOPES).default('project')
@@ -540,6 +542,52 @@ export const TOOLS: Record<string, Tool<z.ZodRawShape>> = {
       const id = (c.ticket = own(c, a.ticket_id));
       readTicket(c.db, id);
       return addNote(c, id, a.kind, a.body);
+    },
+  }),
+
+  message_ticket: tool({
+    description:
+      'Send text to a ticket on this board or on another Kanban95 board registered on this machine, for information that ticket\x27s agent needs now. ' +
+      'project is the folder name or absolute path as listed in projects.json. The text is kept on the ticket as a message note starting "From <this board> <role> session <id>" (and the ticket, for a ticket grant), ' +
+      'and typed into every live agent session of that ticket as one line starting "[message from ...]". With no live session the agent reads the note on its next run. ' +
+      'A board that is not running is opened for the call and closed again. A worker or tester may send only to its own ticket on its own board. ' +
+      'Returns the board name, started (true when the board was not running), the note id and typed (how many live sessions got the line).',
+    access: { planner: 'yes', worker: 'own', tester: 'own', operator: 'yes' },
+    level: 3,
+    input: {
+      project: z.string().min(1).describe('Folder name or absolute path of the target project, as in projects.json; this board\x27s own name for one of its tickets.'),
+      ticket_id: ticketId,
+      text: z.string().min(1).max(MESSAGE_MAX).describe(`The message, at most ${MESSAGE_MAX} characters. Newlines become spaces in the typed line; the note keeps them.`),
+    },
+    async run(c, a) {
+      const { repo, name, entry, names } = registeredBoard(a.project);
+      const home = same(repo, c.board.repo);
+      if (!home && !unbound(c.as)) throw new Deny(`${an(c.grant.role)} may send a message only to its own ticket on its own board${ask(c.need)}`);
+      const id = home ? own(c, a.ticket_id) : a.ticket_id;
+      if (id === undefined) throw new Error('ticket_id is required for a ticket on another board');
+      const ref = c.grant.ticket_id === null ? '' : ` #${c.grant.ticket_id}`;
+      const m = { from: `${basename(c.board.repo)}${ref} ${c.grant.role} session ${c.grant.id}`, role: c.grant.role, text: a.text };
+      if (home) {
+        c.ticket = id;
+        const out = deliverMessage(c.db, id, m, sessionsOf(id));
+        changed(id);
+        return { project: name, started: false, ...out };
+      }
+      if (entry) return { project: name, started: false, ...(await fileOn(entry, name, { ...m, ticket_id: id }, 'message') as object) };
+      let db: DatabaseSync;
+      try {
+        db = openDb(repo);
+      } catch (e) {
+        throw new Error(`${name} could not be started: ${(e as Error).message}. Registered boards: ${names}`);
+      }
+      try {
+        db.exec('PRAGMA busy_timeout = 5000');
+        const out = deliverMessage(db, id, m, []);
+        audit(db, { grant_id: null, ticket_id: id, tool: 'boards.message', args: { from: m.from, note: out.note_id }, outcome: 'ok' });
+        return { project: name, started: true, ...out };
+      } finally {
+        db.close();
+      }
     },
   }),
 

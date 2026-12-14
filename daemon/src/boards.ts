@@ -106,6 +106,7 @@ export function hostedMap(shell: number | null | undefined): Record<string, bool
 }
 
 export interface Filing { from: string; title: string; body: string; criteria: string; tags: unknown; depends_on?: number[]; model?: string; effort?: string; feedback?: boolean; moved?: boolean }
+export interface Message { from: string; role: string; ticket_id: number; text: string }
 
 export function registeredBoard(project: string): { repo: string; name: string; entry?: Entry; names: string } {
   const list = readProjects();
@@ -120,7 +121,9 @@ export function registeredBoard(project: string): { repo: string; name: string; 
   return { repo, name, entry, names };
 }
 
-export async function fileOn(entry: Entry, name: string, f: Filing | Report, route: 'file' | 'feedback' = 'file'): Promise<unknown> {
+const WHAT = { file: 'ticket', feedback: 'feedback', message: 'message' } as const;
+
+export async function fileOn(entry: Entry, name: string, f: Filing | Report | Message, route: keyof typeof WHAT = 'file'): Promise<unknown> {
   if (!entry.key) throw new Error(`${name} runs an older Kanban95 that cannot take a filed ticket`);
   let r: Response;
   try {
@@ -134,7 +137,7 @@ export async function fileOn(entry: Entry, name: string, f: Filing | Report, rou
     throw new Error(`${name} did not answer: ${(e as Error).message}`);
   }
   const out = await r.json().catch(() => ({})) as { error?: string };
-  if (!r.ok) throw new Error(`${name} refused the ${route === 'file' ? 'ticket' : 'feedback'} (${r.status}): ${out.error ?? r.statusText}`);
+  if (!r.ok) throw new Error(`${name} refused the ${WHAT[route]} (${r.status}): ${out.error ?? r.statusText}`);
   return out;
 }
 

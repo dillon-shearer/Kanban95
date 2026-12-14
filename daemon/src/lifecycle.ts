@@ -402,6 +402,20 @@ const STARTS: Event[] = ['launch', 'resume', 'restart', 'reject', 'merge'];
 /** An answer is typed into a terminal: a newline would submit half of it, so it becomes one line. */
 const oneLine = (s: string) => s.replace(/\s*[\r\n]+\s*/g, ' ').trim();
 
+/**
+ * message_ticket's delivery: a `message` note naming the sender, then the text as one line into each of `into` still running.
+ * `into` is the ticket's sessions on the daemon that holds the board, none for a board that is not running; with none live, the
+ * note reaches the next run's prompt (context.attemptNotes).
+ */
+export function deliverMessage(db: DatabaseSync, id: number, m: { from: string; role: Role; text: string }, into: Session[]): { note_id: number; typed: number } {
+  if (!db.prepare('SELECT 1 FROM tickets WHERE id = ?').get(id)) throw new Refused(`no ticket ${id}`);
+  const r = db.prepare("INSERT INTO notes (ticket_id, role, kind, body) VALUES (?, ?, 'message', ?)").run(id, m.role, `From ${m.from}:\n\n${m.text}`);
+  const live = into.filter((s) => !s.outcome && s.exitCode === undefined);
+  const line = oneLine(`[message from ${m.from}] ${m.text}`).replace(/[\x00-\x1f\x7f]/g, ' ');
+  for (const s of live) typeLine(s, line);
+  return { note_id: Number(r.lastInsertRowid), typed: live.length };
+}
+
 /** The latest spawn of each ticket. A setup that finishes after a newer spawn of its ticket starts nothing and flags nothing. */
 const spawns = new Map<number, number>();
 let spawnCount = 0;

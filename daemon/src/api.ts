@@ -11,9 +11,9 @@ import { dismissDeliverable, listDeliverables, openDeliverable } from './deliver
 import { addFeedback, dropFeedback, incorporateFeedback, listFeedback, parseReport, type Report } from './feedback.js';
 import { BRAIN_BODY_MAX, BRAIN_RANK, isConstraintError, SCOPES, type Brains, type Scope } from './db.js';
 import { hasBranch, ticketDiff } from './git.js';
-import { audit, revoke, verify } from './grants.js';
+import { audit, revoke, verify, type Role } from './grants.js';
 import { cancelSetup, killGrantSession, killSession, sessions, sessionsOf, settingUp, type Session } from './launcher.js';
-import { answer, apply, brainstorm, BUMPS, changed, contextGlobs, events, housekeeping, isKanban95, operator, pushBase, Refused, release, releaseInfo, releaseOn, releasePending, relaunch, restartBoard, runnerState, setRunner, tick, ticketBase, type Board, type Bump } from './lifecycle.js';
+import { answer, apply, brainstorm, BUMPS, changed, contextGlobs, deliverMessage, events, housekeeping, isKanban95, operator, pushBase, Refused, release, releaseInfo, releaseOn, releasePending, relaunch, restartBoard, runnerState, setRunner, tick, ticketBase, type Board, type Bump } from './lifecycle.js';
 import { addOverride, BadConfig, boardHome, dropOverride, EFFORT, gone, globalPath, isOverridable, knownModels, project, projectPath, projectsPath, readConfig, readProjects, setBoardHome, uncatalogued, writeConfig, writeLastBoard, writePreferences, writeProjects, writeSnippets, type Effort, type OverridableName } from './settings.js';
 import { isStale, resetTemplate, templatePath, TEMPLATES, unknownVar, VARS, writeTemplate, type TemplateName } from './templates.js';
 import { bootstrap } from './bootstrap.js';
@@ -1055,6 +1055,44 @@ export async function receiveFiling(board: Board, req: IncomingMessage, res: Ser
   } catch (e) {
     const status = e instanceof HttpError ? e.status : 500;
     audit(db, { grant_id: null, ticket_id: null, tool: 'boards.file', args: { from: f.from, title: f.title }, outcome: 'error' });
+    reply(res, { status, body: { error: status === 500 ? 'internal error' : (e as Error).message } });
+  }
+}
+
+const ROLES = ['planner', 'worker', 'tester', 'operator'] as const;
+
+export async function receiveMessage(board: Board, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (req.method !== 'POST') return reply(res, { status: 405, body: { error: 'method not allowed' } });
+  if (!keyOk(req.headers['x-k95-key'])) return reply(res, { status: 401, body: { error: 'unauthorized' } });
+  const { db } = board;
+  let f: Json = {};
+  try {
+    const raw = await readRaw(req, FILING_MAX, `body over ${FILING_MAX / 1024} KB`);
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw.toString('utf8'));
+    } catch {
+      throw new HttpError(400, 'body is not JSON');
+    }
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new HttpError(400, 'body must be an object');
+    f = parsed as Json;
+    const { from, role, ticket_id: id, text } = f;
+    if (typeof from !== 'string' || !from.trim() || typeof text !== 'string' || !text.trim()) throw new HttpError(400, 'from and text are required');
+    if (!ROLES.includes(role as Role)) throw new HttpError(400, `role must be one of ${ROLES.join(', ')}`);
+    if (!Number.isInteger(id) || (id as number) < 1) throw new HttpError(400, 'ticket_id must be a positive integer');
+    let out: ReturnType<typeof deliverMessage>;
+    try {
+      out = deliverMessage(db, id as number, { from, role: role as Role, text }, sessionsOf(id as number));
+    } catch (e) {
+      if (e instanceof Refused) throw new HttpError(404, e.message);
+      throw e;
+    }
+    audit(db, { grant_id: null, ticket_id: id as number, tool: 'boards.message', args: { from, note: out.note_id }, outcome: 'ok' });
+    changed(id as number);
+    reply(res, { status: 201, body: out });
+  } catch (e) {
+    const status = e instanceof HttpError ? e.status : 500;
+    audit(db, { grant_id: null, ticket_id: null, tool: 'boards.message', args: { from: f.from, ticket_id: f.ticket_id }, outcome: 'error' });
     reply(res, { status, body: { error: status === 500 ? 'internal error' : (e as Error).message } });
   }
 }
