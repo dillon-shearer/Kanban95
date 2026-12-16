@@ -836,7 +836,7 @@ const keepEdits = async (wid) => !forms.get(wid)?.changed() || (await dialog('Di
 
 function openTicket(id) {
   const wid = `ticket-${id ?? 'new'}`;
-  const w = open(wid, { title: id ? `Ticket #${id}` : 'New ticket', w: 680, h: 480, icon: 'ticket', guard: () => keepEdits(wid),
+  const w = open(wid, { title: id ? `Ticket #${id}` : 'New ticket', label: id ? `#${id}` : 'New ticket', w: 680, h: 480, icon: 'ticket', guard: () => keepEdits(wid),
     onClose: () => { views.delete(wid); forms.delete(wid); } });
   if (id === null) {
     if (!w.body.firstChild) w.body.append(forms.set(wid, ticketForm(w, null)).get(wid));
@@ -846,7 +846,7 @@ function openTicket(id) {
   const tb = tabs(['Ticket', 'Notes', 'Runs', 'Diff', 'Grants', 'Audit'], async (tab, p, first) => {
     const t = tickets.get(id);
     if (!t) return p.replaceChildren(h('p', {}, 'This ticket was deleted.'));
-    w.title(`Ticket #${id} — ${t.title}`);
+    w.title(`Ticket #${id} — ${t.title}`, `#${id} ${t.title}`);
     if (tab === 'Ticket') {
       if (!forms.has(wid)) forms.set(wid, ticketForm(w, t));
       if (!p.contains(forms.get(wid))) p.replaceChildren(h('div', { class: 'k95-ask' }), forms.get(wid), h('fieldset', { class: 'k95-attachments' }));
