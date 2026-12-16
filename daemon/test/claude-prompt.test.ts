@@ -35,6 +35,12 @@ describe('claudePrompt', () => {
     ].join('\n'));
   });
 
+  it('finds the menu with the lower-case key hints of Claude Code 2.1.349, and loses it once the menu closes', () => {
+    const lower = MENU.replace('Esc to cancel · Tab to amend', 'esc to cancel · tab to amend');
+    expect(claudePrompt(BEFORE + lower + TICKING)?.split('\n').slice(-4)).toEqual(['Do you want to proceed?', '❯ 1. Yes', '2. No', 'esc to cancel · tab to amend']);
+    expect(claudePrompt(BEFORE + lower + TICKING + `${e}2;1H● Bash(rm -f "$SHOTS"/*)\r\n⎿ Permission denied`)).toBeUndefined();
+  });
+
   it('is gone once the terminal shows anything past the menu, and absent from an ordinary terminal', () => {
     expect(claudePrompt(BEFORE + MENU + TICKING + `${e}2;1H● Bash(rm -f "$SHOTS"/*)\r\n⎿ Permission denied`)).toBeUndefined();
     expect(claudePrompt(BEFORE)).toBeUndefined();
