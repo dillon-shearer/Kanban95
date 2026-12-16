@@ -190,6 +190,10 @@ menu[role=tablist] > li[aria-selected=true] > a { color: #000; }
 .k95-brain input[type=search] { flex: 1; }
 .k95-brain textarea { flex: 1; }
 .k95-question textarea { flex: 1; }
+.k95-file { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 2px 0 4px; }
+.k95-file > div { flex: 1 1 120px; min-width: 0; overflow-wrap: anywhere; }
+.k95-file .field-row { flex-wrap: wrap; }
+.k95-thumb { flex: none; box-sizing: border-box; width: 150px; height: 110px; object-fit: contain; background: #fff; box-shadow: inset -1px -1px #fff, inset 1px 1px grey, inset -2px -2px #dfdfdf, inset 2px 2px #0a0a0a; padding: 2px; }
 #preferences, #template-text { flex: 1; }
 .k95-notepad { flex: 1; min-height: 0; display: flex; gap: 4px; }
 .k95-notepad textarea { flex: 1; resize: none; font-family: Consolas, monospace; font-size: 12px; }
