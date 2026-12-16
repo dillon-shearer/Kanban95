@@ -233,14 +233,19 @@ export function start(config: Config = {}): Promise<{
     const out = s.pty.onData((d) => ws.send(d));
     const exit = s.pty.onExit(() => ws.close());
     let line = '';
+    let pasting = false;
     ws.on('error', () => ws.terminate());
     ws.on('message', (m) => {
       try {
         const msg = JSON.parse(String(m));
         if (typeof msg.data === 'string') {
           s.pty.write(msg.data);
-          for (const ch of msg.data.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')) {
-            if (ch === '\r') {
+          // ponytail: the line is rebuilt from keys, so history recall or arrow-key edits can differ from what was sent; upgrade is reading the next user entry in the transcript.
+          const keys = msg.data.replace(/\x1b\[(20[01])~|\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b[O\]]?.?/gs, (_: string, p?: string) => p === '200' ? '\ue000' : p === '201' ? '\ue001' : '');
+          for (const ch of keys) {
+            if (ch === '\ue000' || ch === '\ue001') pasting = ch === '\ue000';
+            else if (pasting && ch < ' ') line += ' ';
+            else if (ch === '\r') {
               typed(board, s, line);
               line = '';
             } else if (ch === '\x7f' || ch === '\b') line = line.slice(0, -1);

@@ -87,7 +87,7 @@ const busy = (f: Facts) => f.live ? 'it already has a running agent; open its te
 const resumable = (f: Facts) => f.needs_human && !f.live;
 const notResumable = (f: Facts) => busy(f) || 'it is not flagged; nothing failed, so there is nothing to resume';
 const ASKED = 'your question to the operator is not answered yet; wait for the answer in this terminal, then move the ticket';
-const UNHEARD = 'this ticket is tagged feedback and the operator has not answered a question on it yet. Post the deliverable, ask_operator for their feedback naming the exact path, and wait for the Inbox answer; one typed in the terminal is not kept on the ticket, so ask again for it to be pasted in the Inbox';
+const UNHEARD = 'this ticket is tagged feedback and the operator has not answered a question on it yet. Post the deliverable, ask_operator for their feedback naming the exact path, and wait for the answer, given in the Inbox or typed in your terminal; Enter on an empty line there does not count';
 export const TABLE: Row[] = [
   { from: ['backlog'], event: 'launch', when: (f) => f.depsMerged, to: 'in_progress', set: { blocked_on_deps: 0 }, effects: ['spawn_execute'] },
   { from: ['backlog'], event: 'launch', when: (f) => !f.depsMerged, set: { blocked_on_deps: 1 }, effects: [] },
@@ -228,8 +228,8 @@ export const OPERATOR_TERMINAL = 'answered from the operator terminal';
 const answeredFeedback = (db: DatabaseSync, id: number) =>
   db.prepare(`SELECT 1 FROM notes a JOIN notes q ON q.ticket_id = a.ticket_id AND q.kind = 'question' AND q.id < a.id
     AND q.body NOT LIKE '${PERMISSION}%' AND q.body NOT LIKE ?
-    WHERE a.ticket_id = ? AND a.kind = 'answer' AND a.role = 'operator' AND a.body NOT LIKE ? AND a.body NOT LIKE ?`)
-    .get(`${PROMPT_ASK}%`, id, `${OPERATOR_TERMINAL}%`, `%${TYPED}%`) !== undefined;
+    WHERE a.ticket_id = ? AND a.kind = 'answer' AND a.role = 'operator' AND a.body NOT LIKE ? AND a.body != ? AND a.body != ? AND a.body NOT LIKE ?`)
+    .get(`${PROMPT_ASK}%`, id, `${OPERATOR_TERMINAL}%`, TYPED, `denied (${TYPED})`, `approved: % (${TYPED})`) !== undefined;
 
 export function openQuestion(db: DatabaseSync, id: number) {
   const n = db.prepare("SELECT id, role, kind, body FROM notes WHERE ticket_id = ? AND kind IN ('failure', 'question') ORDER BY id DESC LIMIT 1").get(id) as
@@ -280,11 +280,12 @@ export function typed(b: Board, s: Session, line = '') {
   const id = s.ticketId;
   const q = openQuestion(b.db, id);
   const direct = q ? permissionOf(q.body) : null;
-  const word = line.trim();
+  const word = line.replace(/\s+/g, ' ').trim();
   const p = direct ?? (q && APPROVE.test(word) ? pendingPermission(b.db, id) ?? null : null);
   const verdict = p && APPROVE.test(word) ? 'approved' : direct && DENY.test(word) ? 'denied' : undefined;
   const asked = p ? [p.level !== null && `level ${p.level}`, p.read_all && 'read all'].filter(Boolean).join(', ') : '';
-  const body = verdict === 'approved' ? `approved: ${asked} (${TYPED})` : verdict ? `denied (${TYPED})` : TYPED;
+  const body = verdict === 'approved' ? `approved: ${asked} (${TYPED})` : verdict ? `denied (${TYPED})`
+    : word && q && !direct && !q.body.startsWith(PROMPT_ASK) ? `${word} (${TYPED})` : TYPED;
   try {
     apply(b, id, 'typed', { note: { role: 'operator', kind: 'answer', body } });
   } catch (e) {
