@@ -615,10 +615,14 @@ function nudge(b: Board, s: Session, h: { at: number; note?: number; checked?: n
  *   8
  *   ●
  *
+ * Claude Code 2.1.349 (read from its binary on 2026-12-16) writes its dialog key hints in lower case, so the hint line starts
+ * "esc to cancel"; it still asks "Do you want to proceed?", and the countdown line now reads "Claude Code will automatically
+ * block this request in 1:59, to avoid holding up an unattended session". Both cases of the hint are matched, for older installs.
+ *
  * Matched on the text only. The countdown redraws just its changed digits and a dot blinks, so the menu is still up while no line
- * after "Esc to cancel" holds a letter. Group 1 is the menu, from "Do you want to proceed?" through "Esc to cancel".
+ * after "esc to cancel" holds a letter. Group 1 is the menu, from "Do you want to proceed?" through "esc to cancel".
  */
-const CLAUDE_PROMPT = /(?:^|\n)(Do you want to proceed\?(?:(?!Do you want to proceed\?)[\s\S])*?Esc to cancel[^\n]*)(?:\n[^A-Za-z\n]*)*$/;
+const CLAUDE_PROMPT = /(?:^|\n)(Do you want to proceed\?(?:(?!Do you want to proceed\?)[\s\S])*?[Ee]sc to cancel[^\n]*)(?:\n[^A-Za-z\n]*)*$/;
 /** Heads the Inbox question raised for a CLAUDE_PROMPT; `menuChoice` knows such a question by it. */
 export const PROMPT_ASK = "Claude Code is waiting on its own prompt in the agent's terminal and denies it by itself in about two minutes. Answer with the option's number or its label; it is chosen in the terminal.";
 
