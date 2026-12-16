@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { mint } from '../src/grants.ts';
 import { sessions, type Session } from '../src/launcher.ts';
-import { TYPED } from '../src/lifecycle.ts';
+import { PROMPT_ASK, TYPED } from '../src/lifecycle.ts';
 import { start } from '../src/server.ts';
 
 let repo: string;
@@ -106,6 +106,19 @@ describe('an answer typed in the agent\x27s terminal', () => {
     await t.type('\x1b[200~layout: grid\r\nthumbs:\tlarge\x1b[201~', '\x1bOA', ' ok', '\r');
     t.end();
     expect(lastNote(id)).toEqual({ kind: 'answer', body: `layout: grid thumbs: large ok (${TYPED})` });
+  });
+
+  it('a line typed to a Claude Code prompt is not feedback', async () => {
+    const id = ticket('feedback');
+    const call = await agent(id);
+    const t = await terminal(id);
+    srv.db.prepare("INSERT INTO notes (ticket_id, role, kind, body) VALUES (?, 'worker', 'question', ?)").run(id, `${PROMPT_ASK}\n1. Yes`);
+    srv.db.prepare('UPDATE tickets SET needs_human = 1 WHERE id = ?').run(id);
+    await t.type('2', '\r');
+    t.end();
+    expect(lastNote(id)).toEqual({ kind: 'answer', body: TYPED });
+    expect((await call('move_ticket', { status: 'done' })).text).toContain(UNHEARD);
+    expect(row(id).status).toBe('in_progress');
   });
 
   it('other text under a permission request grants nothing and keeps no words', async () => {
