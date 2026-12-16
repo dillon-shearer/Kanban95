@@ -7,7 +7,7 @@ import { agentsMap, askShell, attentionMap, focusProject, hostedMap, keyOk, miss
 import { approveRequest, pendingRequests, refuseRequest } from './board-requests.js';
 import { attachmentDir, attachments, MAX_ATTACHMENT, safeName, saveAttachment } from './attachments.js';
 import { hasOutput, readOutput } from './output.js';
-import { dismissDeliverable, listDeliverables, openDeliverable } from './deliverables.js';
+import { deliverableImage, dismissDeliverable, IMAGE, listDeliverables, openDeliverable } from './deliverables.js';
 import { addFeedback, dropFeedback, incorporateFeedback, listFeedback, parseReport, type Report } from './feedback.js';
 import { BRAIN_BODY_MAX, BRAIN_RANK, isConstraintError, SCOPES, type Brains, type Scope } from './db.js';
 import { hasBranch, ticketDiff } from './git.js';
@@ -485,7 +485,12 @@ const routes: [method: string, path: RegExp, mutation: string | null, handler: (
   ['POST', /^\/api\/board-requests\/(\d+)\/approve$/, 'boardRequests.approve', async ({ board, params }) => ({ status: 200, body: await approveRequest(board, Number(params[0])) })],
   ['POST', /^\/api\/board-requests\/(\d+)\/refuse$/, 'boardRequests.refuse', ({ board, params, body }) =>
     ({ status: 200, body: refuseRequest(board, Number(params[0]), typeof body.reason === 'string' ? body.reason : '') })],
-  ['GET', /^\/api\/deliverables$/, null, ({ db }) => ({ status: 200, body: listDeliverables(db) })],
+  ['GET', /^\/api\/deliverables$/, null, ({ board, db }) => ({ status: 200, body: listDeliverables(db, board.repo) })],
+  ['GET', /^\/api\/deliverables\/thumb$/, null, ({ board, db, url }) => {
+    const img = deliverableImage(db, board.repo, url.searchParams.get('folder') ?? '');
+    if (!img) throw new HttpError(404, 'no picture with an Inbox entry there');
+    return { status: 200, body: readFileSync(img.file), headers: { 'Content-Type': img.type, 'Cache-Control': 'no-store' } };
+  }],
   ['DELETE', /^\/api\/deliverables$/, 'deliverables.dismiss', ({ db, body }) => {
     if (!dismissDeliverable(db, String(body.folder))) throw new HttpError(404, 'no such entry');
     changed(null);
@@ -493,7 +498,7 @@ const routes: [method: string, path: RegExp, mutation: string | null, handler: (
   }],
   ['POST', /^\/api\/deliverables\/open$/, 'deliverables.open', ({ board, db, body }) => {
     try {
-      openDeliverable(db, board.repo, String(body.folder));
+      openDeliverable(db, board.repo, String(body.folder), body.file === true);
     } catch (e) {
       throw new HttpError(404, (e as Error).message);
     }
@@ -769,7 +774,6 @@ const routes: [method: string, path: RegExp, mutation: string | null, handler: (
   }],
 ];
 
-const IMAGE: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp' };
 
 function attachmentFile(board: Board, params: string[]): { name: string; file: string } {
   readTicket(board.db, Number(params[0]));

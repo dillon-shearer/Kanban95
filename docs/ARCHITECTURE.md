@@ -25,7 +25,7 @@ Living document. Update it in the same change that alters the shape described he
   - `boards.ts` is the other boards on this machine: the running registry (`<data folder>/running/`), and opening or focusing another project's board for Start → Projects (see Daemon lifetime).
   - `context.ts` builds the variables for a ticket and records the rendered prompt on a `runs` row (`startRun`) before anything is spawned (see Prompts below).
   - `db.ts` opens and migrates the per-repo SQLite file (schema in `docs/DATA.md`).
-  - `deliverables.ts` adds an Inbox entry for an absolute folder or file an agent posts with `post_deliverable`, and opens it (a file: its folder) in the OS file manager (`docs/OPERATOR.md` → Deliverables).
+  - `deliverables.ts` adds an Inbox entry for an absolute folder or file an agent posts with `post_deliverable`, opens it (a file: its folder) in the OS file manager or, for a listed safe type, the file itself, and serves a posted picture as the Inbox thumbnail (`docs/OPERATOR.md` → Deliverables).
   - `feedback.ts` is the Feedback inbox: adds a `send_feedback` report or groups it with an open one of the same title, lists the open ones, and turns one into a Backlog ticket or drops it with a reason (`docs/OPERATOR.md` → Feedback).
   - `git.ts` creates and removes the per-ticket worktree and merges the base into it (`syncWorktree`, on submit and in the merge queue).
   - `grants.ts` mints, verifies, revokes bearer grants and writes audit rows (`docs/SECURITY.md`).
@@ -285,12 +285,13 @@ Every `/api/*` request needs the `k95` cookie holding the shell secret, or gets 
 | GET | `/api/board-requests` | the pending `request_board` requests, oldest first: `id`, `path`, `colour`, `repo_name`, `repo_public`, `reason`, `role`, `ticket_id`, `created_at` |
 | POST | `/api/board-requests/:id/approve` | create the board the request asks for; `200` with the request, `status` `approved` (`result` names the board, path and repo) or `failed` (`result` says why); `409` when it is not pending; audited `boardRequests.approve` |
 | POST | `/api/board-requests/:id/refuse` | `{reason?}`: refuse it, nothing is created; `200` with the request; `409` when it is not pending; audited `boardRequests.refuse` |
-| GET | `/api/deliverables` | the posted folder and file entries, newest first: `folder`, `ticket_id`, `title`, `merged_at` |
+| GET | `/api/deliverables` | the posted folder and file entries, newest first: `folder`, `ticket_id`, `title`, `merged_at`, and `name` (the last path part), `exists`, `openable` (a file whose name and real file after links both have an Open file type), `image` (the same for a picture type) |
+| GET | `/api/deliverables/thumb?folder=` | the picture a listed entry names, with its image type, for the Inbox thumbnail; `404` for a path with no entry, a missing file, or one whose name or real file is not png, jpg, jpeg, gif, webp or bmp |
 | DELETE | `/api/deliverables` | `{folder}`: dismiss that entry; `404` when there is none; audited `deliverables.dismiss` |
 | GET | `/api/feedback` | the open Feedback items, most reported first (`docs/DATA.md` → feedback) |
 | POST | `/api/feedback/:id/incorporate` | a Backlog ticket titled as the item, its body starting `From feedback #<id>` with the type, area, failure mode, task category, report count and sources, then the details; the item becomes `incorporated`. `201` with the ticket; `409` when the item is missing or not open. Audited `feedback.incorporate` |
 | POST | `/api/feedback/:id/drop` | `{reason}`: the item becomes `dropped`, the reason kept. `400` without a reason; `409` when the item is missing or not open. Audited `feedback.drop` |
-| POST | `/api/deliverables/open` | `{folder}`: open a listed folder (a file: the folder holding it) in Explorer, Finder or `xdg-open`; `404` when the folder is not listed or no longer exists; audited `deliverables.open` |
+| POST | `/api/deliverables/open` | `{folder, file?}`: open a listed folder (a file: the folder holding it) in Explorer, Finder or `xdg-open`; with `file: true`, the file itself in its default app, only when its name and its real file after links are png, jpg, jpeg, gif, webp, bmp, html, htm, pdf, txt, md, csv, docx, xlsx, pptx, else `404`; spawned without a shell; `404` when the folder is not listed or no longer exists; audited `deliverables.open` |
 | POST | `/api/brain` | add a note: `title`, `body` (at most 1500 characters), optional `tags` |
 | PATCH | `/api/brain/<id>` | edit a note in place: any of `title`, `body`, `tags`; 404 for an unknown id |
 | DELETE | `/api/brain/<id>` | delete a note; 404 for an unknown id |

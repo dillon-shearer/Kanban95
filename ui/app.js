@@ -1234,15 +1234,32 @@ function boardAsk(r) {
       h('button', { onclick: () => act(() => api('POST', `/board-requests/${r.id}/refuse`), `Board request ${r.id} refused.`) }, 'Refuse')));
 }
 
+function looseDeliverables() {
+  const asking = new Set(inbox.filter((q) => q.kind === 'question' && !q.permission).map((q) => q.ticket_id));
+  return deliverables.filter((d) => !asking.has(d.ticket_id));
+}
+
+function fileRow(d) {
+  const open = (file) => act(() => api('POST', '/deliverables/open', { folder: d.folder, file }));
+  return h('div', { class: 'k95-file', 'data-folder': d.folder },
+    d.exists && d.image && h('img', { class: 'k95-thumb', alt: d.name, src: `/api/deliverables/thumb?folder=${encodeURIComponent(d.folder)}&v=${encodeURIComponent(d.merged_at)}` }),
+    h('div', {}, h('b', { title: d.folder }, d.name),
+      d.exists ? h('div', { class: 'field-row' },
+        d.openable && h('button', { onclick: () => open(true) }, 'Open file'),
+        h('button', { onclick: () => open(false) }, 'Open folder')) : h('div', {}, 'no longer exists')));
+}
+
 function openInbox() {
   const w = open('inbox', { title: 'Inbox', w: 560, h: 400, persist: true, icon: 'inbox', onClose: () => views.delete('inbox') });
   if (w.body.firstChild) return;
   let shown = null;
   const draw = () => {
-    const ids = [...boardRequests.map((r) => `b${r.id}`), ...inbox.map((q) => q.id), ...deliverables.map((d) => `${d.folder}@${d.merged_at}`)].join();
+    const ids = [...boardRequests.map((r) => `b${r.id}`), ...inbox.map((q) => q.id), ...deliverables.map((d) => `${d.folder}@${d.merged_at}@${d.exists}`)].join();
     if (ids === shown) return; // unchanged: keep whatever the operator is typing
     shown = ids;
-    w.body.replaceChildren(...(boardRequests.length || inbox.length || deliverables.length ? [...boardRequests.map(boardAsk), ...inbox.map((q) => {
+    const loose = looseDeliverables();
+    const typed = new Map([...w.body.querySelectorAll('.k95-question')].map((f) => [f.dataset.ticket, f.querySelector('textarea').value]));
+    w.body.replaceChildren(...(boardRequests.length || inbox.length || loose.length ? [...boardRequests.map(boardAsk), ...inbox.map((q) => {
       const legend = h('legend', {}, `#${q.ticket_id} ${q.title}`);
       if (q.kind === 'failure') {
         // The note ends with "To resolve: …" (docs/LIFECYCLE.md → Needs human); the buttons are the actions it names.
@@ -1258,15 +1275,16 @@ function openInbox() {
       }
       if (q.permission) return permissionAsk(q, legend);
       const answer = h('textarea', { rows: 3, placeholder: 'Your answer' });
+      answer.value = typed.get(String(q.ticket_id)) ?? '';
       return h('fieldset', { class: 'k95-question', 'data-ticket': q.ticket_id }, legend,
-        h('div', { class: 'note-head' }, `${fmt(q.created_at)} · the ${q.role} asks:`), h('pre', {}, q.body),
+        h('div', { class: 'note-head' }, `${fmt(q.created_at)} · the ${q.role} asks:`),
+        ...deliverables.filter((d) => d.ticket_id === q.ticket_id).map(fileRow), h('pre', {}, q.body),
         h('div', { class: 'field-row' }, answer),
         h('button', { onclick: () => act(() => api('POST', `/tickets/${q.ticket_id}/answer`, { answer: answer.value }), `Answer sent to #${q.ticket_id}.`) }, 'Answer'));
-    }), ...deliverables.map((d) => h('fieldset', { class: 'k95-deliverable', 'data-folder': d.folder }, h('legend', {}, d.folder),
+    }), ...loose.map((d) => h('fieldset', { class: 'k95-deliverable', 'data-folder': d.folder }, h('legend', {}, d.name),
       h('div', { class: 'note-head' }, `${d.ticket_id == null ? '' : `#${d.ticket_id} `}${d.title} · posted ${fmt(d.merged_at)}`),
-      h('div', { class: 'field-row' },
-        h('button', { onclick: () => act(() => api('POST', '/deliverables/open', { folder: d.folder })) }, 'Open folder'),
-        h('button', { onclick: () => act(() => api('DELETE', '/deliverables', { folder: d.folder })) }, 'Dismiss'))))] : [h('p', {}, 'Nothing needs you.')]));
+      fileRow(d),
+      h('div', { class: 'field-row' }, h('button', { onclick: () => act(() => api('DELETE', '/deliverables', { folder: d.folder })) }, 'Dismiss'))))] : [h('p', {}, 'Nothing needs you.')]));
   };
   views.set('inbox', draw);
   draw();
@@ -2138,7 +2156,7 @@ function desktopIcons() {
 function taskbar() {
   document.getElementById('agents').textContent = `${sessions.length} agent${sessions.length === 1 ? '' : 's'}`;
   const q = document.getElementById('inbox-count');
-  q.textContent = `Inbox ${boardRequests.length + inbox.length + deliverables.length}`;
+  q.textContent = `Inbox ${boardRequests.length + inbox.length + looseDeliverables().length}`;
   q.classList.toggle('flag', boardRequests.length + inbox.length > 0);
   document.getElementById('restart-badge').hidden = !runner.stale;
   // The most constrained window of any CLI, e.g. "Claude 62%"; the tooltip lists them all.
