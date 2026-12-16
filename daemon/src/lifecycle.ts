@@ -540,7 +540,8 @@ export const SILENCE = { every: 60_000, minute: 60_000 };
  * CLAUDE_PROMPT question). Keyed by the session, not its key: a key is a run id, which a second board in the same process (the
  * tests) hands out again, and an entry left by the first would date the new session's silence from the old one's start.
  */
-const heard = new WeakMap<Session, { size: number; at: number; note?: number; prompt?: boolean; checked?: number; nudges?: number }>();
+type Heard = { size: number; at: number; note?: number; prompt?: boolean; checked?: number; nudges?: number; read?: number; stop?: ApiStop };
+const heard = new WeakMap<Session, Heard>();
 
 /**
  * The nudge (docs/LIFECYCLE.md → Silent agents → Nudge): a Claude Code worker or tester that ended its turn with its ticket open.
@@ -552,7 +553,15 @@ export const NUDGE_LINE = {
   tester: 'Your ticket is still open. Continue with the testing and finish with report_test. If something blocks you, ask with ask_operator.',
 };
 
-type Entry = { type?: string; isSidechain?: boolean; message?: { content?: unknown; stop_reason?: string | null } };
+type Entry = {
+  type?: string;
+  isSidechain?: boolean;
+  timestamp?: string;
+  error?: string;
+  quotaLimits?: { resetsAt?: number };
+  apiErrorParams?: { rate_limit_info?: { resetsAt?: number } };
+  message?: { content?: unknown; stop_reason?: string | null };
+};
 const blocks = (e: Entry | undefined) => (Array.isArray(e?.message?.content) ? e.message.content : []) as { type?: string; tool_use_id?: string; content?: unknown }[];
 
 /**
@@ -579,8 +588,67 @@ export function turnEnded(text: string) {
   return last?.type === 'assistant' && !running.size && last.message?.stop_reason !== 'tool_use' && !blocks(last).some((c) => c.type === 'tool_use');
 }
 
+export const LIMIT = { grace: 30 * 60_000, unknown: 330 * 60_000, far: 24 * 3_600_000 };
+
+type ApiStop = { error: 'rate_limit' | 'authentication_failed'; text: string; at: number; resets?: number };
+
+export function apiStop(text: string, tail = ''): ApiStop | undefined {
+  let last: Entry | undefined;
+  for (const line of text.split('\n')) {
+    try {
+      const e: Entry = JSON.parse(line);
+      if ((e?.type === 'user' || e?.type === 'assistant') && !e.isSidechain) last = e;
+    } catch {
+      continue;
+    }
+  }
+  if (last?.type !== 'assistant' || (last.error !== 'rate_limit' && last.error !== 'authentication_failed')) return undefined;
+  const said = blocks(last).map((c) => (c as { text?: string }).text ?? '').join(' ').trim();
+  const at = Date.parse(last.timestamp ?? '') || Date.now();
+  const stop: ApiStop = { error: last.error, text: said, at };
+  if (last.error !== 'rate_limit') return stop;
+  const secs = last.quotaLimits?.resetsAt ?? last.apiErrorParams?.rate_limit_info?.resetsAt;
+  stop.resets = typeof secs === 'number' ? secs * 1000 : clockReset(`${said}\n${tail}`, at);
+  return stop;
+}
+
+function clockReset(text: string, at: number) {
+  const m = [...text.matchAll(/(?:resets|automatically) (?:at )?(\d{1,2})(?::(\d\d))?\s*(am|pm)\b/gi)].pop();
+  if (!m) return undefined;
+  const d = new Date(at);
+  d.setHours((Number(m[1]) % 12) + (m[3].toLowerCase() === 'pm' ? 12 : 0), Number(m[2] ?? 0), 0, 0);
+  if (d.getTime() <= at) d.setDate(d.getDate() + 1);
+  return d.getTime();
+}
+
+function limited(b: Board, s: Session, h: Heard, size: number, now: number) {
+  if (s.cli !== 'claude' || size < 0) return false;
+  if (h.read !== size) {
+    const f = transcriptFile(s);
+    h.stop = f ? apiStop(readFileSync(f, 'utf8'), lastLines(s.scrollback(), 10).join('\n')) : undefined;
+    h.read = size;
+  }
+  const stop = h.stop;
+  if (!stop) return false;
+  const flag = (body: string) => {
+    const tail = lastLines(s.scrollback(), 10).join('\n') || '(nothing)';
+    h.note = apply(b, s.ticketId!, 'silent', { note: { role: s.role, kind: 'failure', body: `${body}\nLast lines of its terminal:\n\`\`\`\n${tail}\n\`\`\`` } }).noteId;
+    return true;
+  };
+  if (stop.error === 'authentication_failed') {
+    return flag(`Claude Code's login expired ("${stop.text}"). Run /login in a normal Claude Code terminal, then restart the ticket.`);
+  }
+  if (stop.resets !== undefined && stop.resets - now > LIMIT.far) {
+    return flag(`agent hit a usage limit that resets ${new Date(stop.resets).toISOString()}, more than ${LIMIT.far / 3_600_000} hours away, so it will not continue by itself ("${stop.text}").`);
+  }
+  const until = stop.resets !== undefined ? stop.resets + LIMIT.grace : stop.at + LIMIT.unknown;
+  if (now < until) return true;
+  const reset = stop.resets !== undefined ? `its reset at ${new Date(stop.resets).toISOString()}` : 'the usage limit error, with no reset time to read';
+  return flag(`agent silent after a usage limit: its transcript has had no new line ${Math.round((now - (stop.resets ?? stop.at)) / 60_000)} min after ${reset} ("${stop.text}").`);
+}
+
 /** True when the session ended its turn with its ticket open (`turnEnded`) and was nudged or, past NUDGE.max, flagged. */
-function nudge(b: Board, s: Session, h: { at: number; note?: number; checked?: number; nudges?: number }, size: number, now: number) {
+function nudge(b: Board, s: Session, h: Heard, size: number, now: number) {
   if (s.cli !== 'claude' || size < 0 || size === h.checked || now - h.at < NUDGE.quiet) return false;
   h.checked = size;
   const column = s.phase === 'test' ? 'testing' : s.phase === 'execute' ? 'in_progress' : undefined;
@@ -704,6 +772,7 @@ function listen(b: Board) {
         }
         Object.assign(h, { size, at: now, note: undefined, prompt: false });
       } else if (flagged) h.at = now;
+      else if (limited(b, s, h, size, now)) continue;
       else if (nudge(b, s, h, size, now)) continue;
       else if (now - h.at >= limit * SILENCE.minute) {
         const mins = Math.round((now - h.at) / SILENCE.minute);
