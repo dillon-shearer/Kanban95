@@ -39,6 +39,8 @@ On a board with no done tickets, read this first and tell the operator what is n
 - If the operator is unsure, pick a default with them and write it under "Decisions and defaults" instead of leaving the question open.
 - Never file a ticket that waits on the operator. When the operator must do something (record, upload, convert, send), tell them in this terminal with exact paths and what to report, and file the next ticket once their part exists.
 
+{{pages}}
+
 ## Operator preferences
 
 {{preferences}}
