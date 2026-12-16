@@ -40,7 +40,8 @@ describe('ui-first-paint', { timeout: 60_000 }, () => {
     await q(`document.getElementById('start').click()`);
     expect(await menuItems()).toContain('Kanban95');
 
-    await until(async () => (await modelBadge(id)) === 'work', 'the model name on the card');
+    await until(() => q(`document.querySelector('.card[data-id="${id}"]').title.startsWith('Model work,')`), 'the model name in the card tooltip');
+    expect(await modelBadge(id)).toBe(null);
     await q(`document.getElementById('start').click()`);
     await until(async () => (await menuItems()).includes(`Kanban95 v${VERSION}`), 'the version in the Start menu');
     expect(page.logs.some((l) => /^First paint: \d+ ms$/.test(l))).toBe(true);
