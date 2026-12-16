@@ -36,7 +36,7 @@ describe('ui-inbox-files', { timeout: 60_000 }, () => {
       expect(await page.evaluate(`document.querySelector(${sel(`${row} b`)}).textContent`)).toBe('tones.png');
       expect(await page.evaluate(`document.querySelector(${sel(`${row} b`)}).title`)).toBe(png);
       expect(await buttons(row)).toEqual(['Open file', 'Open folder']);
-      expect(await page.evaluate(`!!document.querySelector(${sel(`${box} .k95-file + pre`)})`)).toBe(true);
+      expect(await page.evaluate(`!!document.querySelector(${sel(`${box} .k95-file + .k95-md`)})`)).toBe(true);
       expect(await page.evaluate(`!!document.querySelector(${sel(`.k95-deliverable[data-folder=${sel(png)}]`)})`)).toBe(false);
 
       await page.evaluate(`document.querySelector(${sel(`${box} textarea`)}).value = 'Tone C'`);

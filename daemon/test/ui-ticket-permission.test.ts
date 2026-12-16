@@ -17,7 +17,7 @@ it('the Ticket window shows a pending permission request with Approve, which rai
   await page.evaluate(`document.querySelector('.card[data-id="${id}"]').dispatchEvent(new MouseEvent('dblclick'))`);
   await until(() => page.evaluate(`!!document.querySelector('${box}')`), 'the request on the Ticket tab', 30_000);
   expect(await page.evaluate(`[...document.querySelectorAll('${box} button')].map((b) => b.textContent)`)).toEqual(['Approve', 'Deny']);
-  expect(await page.evaluate(`document.querySelector('${box} pre').textContent`)).toBe('set_model was refused');
+  expect(await page.evaluate(`document.querySelector('${box} .k95-md').textContent`)).toBe('set_model was refused');
 
   await page.evaluate(`document.querySelector('${box} button').click()`);
   const row = () => db.prepare('SELECT agent_level, needs_human FROM tickets WHERE id = ?').get(id) as { agent_level: number; needs_human: number };

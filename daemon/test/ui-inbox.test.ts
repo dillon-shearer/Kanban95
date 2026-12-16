@@ -38,7 +38,7 @@ describe('ui-inbox', { timeout: 60_000 }, () => {
       await click('#inbox-count');
       const box = `.k95-flag[data-ticket="${id}"]`;
       await until(() => page.evaluate(`!!document.querySelector('${box}')`), 'the failure in the Inbox');
-      expect(await page.evaluate(`document.querySelector('${box} pre').textContent`)).toBe(body);
+      expect(await page.evaluate(`document.querySelector('${box} .k95-md').textContent`)).toBe(body);
       expect(await page.evaluate(`[...document.querySelectorAll('${box} button')].map((b) => b.textContent)`)).toEqual(['Operator fix', 'Retry merge']);
       // Operator fix starts an operator terminal: catch its POST and read the mission it carries.
       await page.evaluate(`window.k95Op = null; const f = window.fetch; window.fetch = (u, o) => String(u).endsWith('/api/operator') ? (window.k95Op = JSON.parse(o.body).mission, new Promise(() => {})) : f(u, o)`);

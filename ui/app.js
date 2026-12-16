@@ -4,6 +4,7 @@
 import { FitAddon } from './vendor/xterm/addon-fit.mjs';
 import { Terminal } from './vendor/xterm/xterm.mjs';
 import { configure, ensureModel, micButton, micEverywhere } from './voice.js';
+import { markdown } from './markdown.js';
 import { requirementsList } from './requirements.js';
 import * as ui from './state.js';
 import { box, close, dialog, dismiss, focus, focused, forget, h, isOpen, menu, open, raise, scale, seed, setTiling, setZoom, snapshot } from './wm.js';
@@ -863,7 +864,7 @@ function openTicket(id) {
     } else if (tab === 'Notes') {
       const notes = await api('GET', `/tickets/${id}/notes`);
       keepScroll(p, () => p.replaceChildren(notes.length ? h('ol', { class: 'k95-notes' }, notes.map((n) => h('li', { class: `note ${n.kind}` },
-        h('div', { class: 'note-head' }, `${fmt(n.created_at)} · ${n.role} · ${n.kind}`), h('pre', {}, n.body)))) : h('p', {}, 'No notes yet.')));
+        h('div', { class: 'note-head' }, `${fmt(n.created_at)} · ${n.role} · ${n.kind}`), markdown(n.body)))) : h('p', {}, 'No notes yet.')));
       if (first) p.scrollTop = p.scrollHeight;
     } else if (tab === 'Runs') {
       const runs = await api('GET', `/tickets/${id}/runs`);
@@ -1220,7 +1221,7 @@ function permissionAsk(q, legend) {
   };
   return h('fieldset', { class: 'k95-permission', 'data-ticket': q.ticket_id }, legend,
     h('div', { class: 'note-head' }, `${fmt(q.created_at)} · the ${q.role} asks for ${asked}${level !== null ? ` (${LEVELS[level]})` : ''}:`),
-    h('pre', {}, q.body.split('\n').slice(1).join('\n')),
+    markdown(q.body.split('\n').slice(1).join('\n')),
     h('div', { class: 'field-row' },
       h('button', { onclick: () => act(approve, `Approved ${asked} for #${q.ticket_id}.`) }, 'Approve'),
       h('button', { onclick: () => act(() => reply('denied'), `Denied #${q.ticket_id}.`) }, 'Deny')));
@@ -1268,7 +1269,7 @@ function openInbox() {
         // The note ends with "To resolve: …" (docs/LIFECYCLE.md → Needs human); the buttons are the actions it names.
         const t = tickets.get(q.ticket_id);
         return h('fieldset', { class: 'k95-flag', 'data-ticket': q.ticket_id }, legend,
-          h('div', { class: 'note-head' }, `${fmt(q.created_at)} · ${q.role} · stopped:`), h('pre', {}, q.body),
+          h('div', { class: 'note-head' }, `${fmt(q.created_at)} · ${q.role} · stopped:`), markdown(q.body),
           h('div', { class: 'field-row' },
             h('button', { onclick: () => operatorFix(q) }, 'Operator fix'),
             q.status === 'done' && !q.merged_at && h('button', { onclick: () => act(() => api('POST', `/tickets/${q.ticket_id}/merge`), `Merge of #${q.ticket_id} queued.`) }, 'Retry merge'),
@@ -1281,7 +1282,7 @@ function openInbox() {
       answer.value = typed.get(String(q.ticket_id)) ?? '';
       return h('fieldset', { class: 'k95-question', 'data-ticket': q.ticket_id }, legend,
         h('div', { class: 'note-head' }, `${fmt(q.created_at)} · the ${q.role} asks:`),
-        ...deliverables.filter((d) => d.ticket_id === q.ticket_id).map(fileRow), h('pre', {}, q.body),
+        ...deliverables.filter((d) => d.ticket_id === q.ticket_id).map(fileRow), markdown(q.body),
         h('div', { class: 'field-row' }, answer),
         h('button', { onclick: () => act(() => api('POST', `/tickets/${q.ticket_id}/answer`, { answer: answer.value }), `Answer sent to #${q.ticket_id}.`) }, 'Answer'));
     }), ...loose.map((d) => h('fieldset', { class: 'k95-deliverable', 'data-folder': d.folder }, h('legend', {}, d.name),
