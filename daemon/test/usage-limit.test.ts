@@ -65,6 +65,16 @@ describe('usage limits and logins', { timeout: 60_000 }, () => {
     expect(typed(id)).toBe(0);
   });
 
+  it('a limit with no reset time to read is flagged once LIMIT.unknown has passed', async () => {
+    Object.assign(LIMIT, { unknown: 2500 });
+    const started = Date.now();
+    const id = await stopped(entry('rate_limit', 'limit reached'));
+    await until(() => t(id).flags.needs_human, 'the flag', 10_000);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(2500);
+    expect(typed(id)).toBe(0);
+    expect(notes(id, 'failure')[0]).toContain('with no reset time to read');
+  });
+
   it('with no reset time in the entry, the time shown is read, else the wait is LIMIT.unknown from the error', () => {
     const at = new Date(2026, 11, 14, 14, 30).getTime();
     const line = (text: string) => JSON.stringify({ ...entry('rate_limit', text), timestamp: new Date(at).toISOString() });
