@@ -76,3 +76,14 @@ describe('ui-markdown', { timeout: 60_000 }, () => {
     }
   });
 });
+
+describe('ui-markdown edges', { timeout: 60_000 }, () => {
+  it('keeps the typed list numbers and shows an unclosed fence as typed', async () => {
+    await page.goto(base);
+    const r = await render<{ starts: number[]; text: string; pre: number }>('3. three\n\n7. seven\n```\nno end', `(md) => ({
+      starts: [...md.querySelectorAll('ol')].map((e) => e.start),
+      text: md.querySelector('p').textContent,
+      pre: md.querySelectorAll('pre').length })`);
+    expect(r).toEqual({ starts: [3, 7], text: '```\nno end', pre: 0 });
+  });
+});
