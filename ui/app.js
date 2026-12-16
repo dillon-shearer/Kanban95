@@ -209,7 +209,23 @@ function tickSetupBadges() {
 
 function card(t) {
   const d = defaults(t);
+  const f = fields(t);
+  const badges = [
+    t.model ? badge(t.model) : !d.model && badge('no model', 'default'),
+    t.effort && badge(t.effort),
+    t.cli ? badge(t.cli) : !models?.cli && badge('cli?', 'default'),
+    ...(t.tags ? t.tags.split(' ').map((g) => badge(g, 'tag')) : []),
+    t.template === 'housekeeping' && badge('housekeeping'),
+    live(t.id).length > 0 && badge(runText(live(t.id)[0]), 'run'),
+    !live(t.id).length && setupOf(t.id) && setupBadge(setupOf(t.id)),
+    t.flags.needs_human && badge('needs human', 'flag'),
+    t.flags.blocked && badge('blocked', 'blocked'),
+    t.flags.blocked_on_deps && badge(`waits on #${t.depends_on.join(', #')}`, 'hold'),
+    t.retry > 0 && badge(`retry ${t.retry}`),
+    t.agent_level > 0 && badge(`L${t.agent_level}`, 'level'),
+    t.merged_at && badge('merged')].filter(Boolean);
   const el = h('div', {
+    title: `Model ${f.model || 'none'}, effort ${f.effort}, CLI ${f.cli || 'none'}`,
     class: `card${selection.has(t.id) ? ' selected' : ''}${t.flags.needs_human ? ' alert' : ''}`, 'data-id': t.id, tabindex: 0,
     onclick: (e) => pick(t, e),
     ondblclick: () => openTicket(t.id),
@@ -221,20 +237,7 @@ function card(t) {
     },
   },
   h('div', { class: 'card-title' }, h('b', {}, `#${t.id}`), ' ', t.title),
-  h('div', { class: 'badges' },
-    badge(t.model ?? d.model ?? 'no model', t.model ? '' : 'default'),
-    badge(t.effort ?? d.effort ?? 'medium', t.effort ? '' : 'default'),
-    badge(t.cli ?? models?.cli ?? 'cli?', t.cli ? '' : 'default'),
-    ...(t.tags ? t.tags.split(' ').map((g) => badge(g, 'tag')) : []),
-    t.template === 'housekeeping' && badge('housekeeping'),
-    live(t.id).length > 0 && badge(runText(live(t.id)[0]), 'run'),
-    !live(t.id).length && setupOf(t.id) && setupBadge(setupOf(t.id)),
-    t.flags.needs_human && badge('needs human', 'flag'),
-    t.flags.blocked && badge('blocked', 'blocked'),
-    t.flags.blocked_on_deps && badge(`waits on #${t.depends_on.join(', #')}`, 'hold'),
-    t.retry > 0 && badge(`retry ${t.retry}`),
-    t.agent_level > 0 && badge(`L${t.agent_level}`, 'level'),
-    t.merged_at && badge('merged')));
+  badges.length > 0 && h('div', { class: 'badges' }, badges));
   dragCard(el, t);
   return el;
 }
@@ -660,7 +663,7 @@ const saveView = () => ui.set('k95.view', { filter: view.filter, sort: { ...view
 const order = new Map(); // status → card ids as drawn, for a Shift+click range
 const SORTS = { id: 'id', updated: 'updated', effort: 'effort', model: 'model', tags: 'tags', human: 'needs-human first' };
 const RANK = { max: 0, high: 1, medium: 2, low: 3 };
-/** What a card shows for each field the filter reads: the override, else the phase default its badge shows. */
+/** What a card shows for each field the filter reads: the override, else the phase default its tooltip shows. */
 const fields = (t) => {
   const d = defaults(t);
   return { id: `#${t.id}`, title: t.title, tag: t.tags ? t.tags.split(' ') : [], model: t.model ?? d.model ?? '', cli: t.cli ?? models?.cli ?? '', effort: t.effort ?? d.effort ?? 'medium' };
