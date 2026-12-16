@@ -32,6 +32,8 @@ const PLANNER_DENY = ['Bash', 'PowerShell', 'Agent'];
 /** Workers and testers run without the operator at the keyboard; planner and operator sessions are interactive. */
 const unattended = (role: Role) => role === 'worker' || role === 'tester';
 const BOARD_SETTINGS = { attribution: { commit: '', pr: '' }, skipDangerousModePermissionPrompt: true };
+const STYLE = { outputStyle: 'Concise' };
+export const claudeSettings = (role: Role) => (unattended(role) ? { ...BOARD_SETTINGS, ...STYLE } : STYLE);
 /** The initial message of a resumed Claude Code session, in place of the brief: the conversation already holds it. */
 export const RESUME_MESSAGE = 'The board restarted this session after it ended without reporting. Your board tools work again under a new grant; carry on where you left off.';
 
@@ -46,7 +48,7 @@ export interface ArgvIn {
   promptPath: string;
   /** Claude Code: the session's mcp.json (URL + bearer header). */
   mcpConfigPath: string;
-  /** Claude Code, workers and testers: the board's own settings file, which replaces the operator's user settings. */
+  /** Claude Code: the session's settings file (`claudeSettings`); for workers and testers it replaces the operator's user settings. */
   settingsPath: string;
   /** Codex: the daemon's /mcp URL, passed as a per-process config override. */
   mcpUrl: string;
@@ -78,7 +80,7 @@ export function buildArgv(a: ArgvIn): string[] {
       return ['claude', '--mcp-config', a.mcpConfigPath, '--strict-mcp-config',
         ...(a.sessionId ? [a.resume ? '--resume' : '--session-id', a.sessionId] : []), ...(a.model ? ['--model', a.model] : []), '--effort', a.effort,
         ...(planner ? ['--disallowedTools', ...PLANNER_DENY] : []),
-        ...(unattended(a.role) ? ['--setting-sources', 'project,local', '--settings', a.settingsPath, '--disable-slash-commands'] : []),
+        ...(unattended(a.role) ? ['--setting-sources', 'project,local', '--settings', a.settingsPath, '--disable-slash-commands'] : ['--settings', a.settingsPath]),
         '--dangerously-skip-permissions', a.resume ? RESUME_MESSAGE : brief];
     case 'codex': {
       // Unquoted -c values fail TOML parsing and are taken as literal strings, which keeps `"` out of the cmd.exe line.
@@ -449,7 +451,7 @@ function spawnSession(d: Daemon, o: RunSettings & { sessionId?: string; resume?:
       writeFileSync(mcpConfigPath, JSON.stringify(cfg, null, 2), { mode: 0o600 });
       writeFileSync(join(dir, 'auth.header'), `Authorization: Bearer ${grant.token}\n`, { mode: 0o600 });
       // No commit or PR trailer (CLAUDE.md), held by the board now that the operator's own attribution setting is not loaded.
-      if (unattended(r.role)) writeFileSync(settingsPath, JSON.stringify(BOARD_SETTINGS), { mode: 0o600 });
+      writeFileSync(settingsPath, JSON.stringify(claudeSettings(r.role)), { mode: 0o600 });
     }
     const wtRoot = r.ticketId === null ? worktreesRoot(repo) : dirname(worktreePath(repo, r.ticketId));
     const [cmd, ...args] = buildArgv({ ...o, role: r.role, repo: resolve(repo), wtRoot, promptPath, mcpConfigPath, settingsPath, mcpUrl, cwd: r.cwd });
