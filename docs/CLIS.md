@@ -13,7 +13,7 @@ The board makes no model calls of its own: being provider-agnostic means it only
 1. `git worktree` `<board home>/worktrees/<repo key>/t-<id>` on branch `ticket/<id>` (`daemon/src/git.ts`), outside the repo.
 2. `startRun` renders the template and writes the `runs` row.
 3. A grant is minted for the template's role.
-4. `<repo>/.kanban95/sessions/<run-id>/` is created (for Claude Code owner-only, Windows: `icacls /inheritance:r /grant:r <user>:(OI)(CI)F`, POSIX: mode 0700; for Codex not, see Reach by role) and gets `prompt.md` and, for Claude Code, `mcp.json` (plus `settings.json` for a worker or tester).
+4. `<repo>/.kanban95/sessions/<run-id>/` is created (for Claude Code owner-only, Windows: `icacls /inheritance:r /grant:r <user>:(OI)(CI)F`, POSIX: mode 0700; for Codex not, see Reach by role) and gets `prompt.md` and, for Claude Code, `mcp.json` and `settings.json`.
 5. The CLI starts in a pty with `cwd` = the worktree. The **initial message** is one line:
    `Read C:/path/to/repo/.kanban95/sessions/<run-id>/prompt.md in full and follow it. It is your brief for this session.`
    The path is absolute, with forward slashes: given the relative form, agents resolved it against the home directory, got "File does not exist" and had to retry. If the absolute path holds a character `cmd.exe` cannot carry (below), the message falls back to the path relative to the worktree, which drops the folders the worktree and the session dir share. That helps only when the character sits in such a shared folder (the board home and the repo under one); the worktree is outside the repo, so a character in the repo's own path stays.
@@ -28,7 +28,7 @@ A Claude Code worker or tester also gets `CLAUDE_CODE_PROMPT_CACHE_TTL=5m` in it
 ## Claude Code
 
 ```
-claude --mcp-config <session>/mcp.json --strict-mcp-config [ticket: --session-id <uuid> | --resume <uuid>] --model <model> --effort <effort> [planner: --disallowedTools Bash PowerShell Agent] [worker, tester: --setting-sources project,local --settings <session>/settings.json --disable-slash-commands] --dangerously-skip-permissions "<initial message>"
+claude --mcp-config <session>/mcp.json --strict-mcp-config [ticket: --session-id <uuid> | --resume <uuid>] --model <model> --effort <effort> [planner: --disallowedTools Bash PowerShell Agent] [worker, tester: --setting-sources project,local --settings <session>/settings.json --disable-slash-commands | planner, operator: --settings <session>/settings.json] --dangerously-skip-permissions "<initial message>"
 ```
 
 | Need | Flag | Notes |
@@ -42,7 +42,8 @@ claude --mcp-config <session>/mcp.json --strict-mcp-config [ticket: --session-id
 | permissions off | `--dangerously-skip-permissions` | every role; approved by the operator (2026-10-07): the board trusts agent actions and limits reach per role with each CLI's own scoping instead of approvals |
 | planner reach | `--disallowedTools Bash PowerShell Agent` | variadic, so a flag follows it. See Reach by role |
 | no user settings | `--setting-sources project,local` | worker and tester only. The operator's `~/.claude/settings.json` is not loaded, so neither are its plugins: their SessionStart hooks and skill listing were ≈15k of the ≈17k tokens written fresh every session and re-read on every call (ticket #43; operator approved 2026-10-08). The repo's `.claude/settings.json`, `settings.local.json`, `CLAUDE.md` and auto-memory still load. Planner and operator sessions keep the operator's settings: someone is watching them |
-| board settings | `--settings <session>/settings.json` | worker and tester only: `{"attribution":{"commit":"","pr":""},"skipDangerousModePermissionPrompt":true}`, so commits carry no trailer (CLAUDE.md) and the bypass-permissions warning stays answered, without relying on the operator's own settings. A file, because `"` cannot cross `cmd.exe` |
+| board settings | `--settings <session>/settings.json` | worker and tester: `{"attribution":{"commit":"","pr":""},"skipDangerousModePermissionPrompt":true,"outputStyle":"Concise"}`, so commits carry no trailer (CLAUDE.md) and the bypass-permissions warning stays answered, without relying on the operator's own settings. Planner and operator: `{"outputStyle":"Concise"}` only, on top of the operator's own settings. A file, because `"` cannot cross `cmd.exe` (`claudeSettings` in `daemon/src/launcher.ts`) |
+| output style | `"outputStyle": "Concise"` in that file | every Claude Code role (ticket #368, operator approved 2026-12-16). Concise is a built-in style: replies lead with the answer and drop narration and recaps, while errors, failing test output and security warnings stay whole (https://code.claude.com/docs/en/output-styles#concise). Checked on Claude Code 2.1.350: the style ships with it, and an unknown style name still starts. The value is case-sensitive. To turn it off, delete `outputStyle: 'Concise'` from `STYLE` in `daemon/src/launcher.ts`, leaving `{}`; there is no Settings switch. The board writes nothing to `~/.claude` or the repo for it |
 | no skills | `--disable-slash-commands` | worker and tester only ("Disable all skills"). 0 `Skill` calls in 113 measured runs |
 | initial message | positional `[prompt]` | interactive session; the operator can type into it |
 
