@@ -70,7 +70,8 @@ export function openDeliverable(db: DatabaseSync, repo: string, folder: string, 
     target = statSync(path).isDirectory() ? path : dirname(path);
   }
   const cmd = process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open';
-  const child = spawn(cmd, [target], { detached: true, stdio: 'ignore' });
+  const win = process.platform === 'win32';
+  const child = spawn(cmd, [win ? `"${target}"` : target], { detached: true, stdio: 'ignore', ...(win && { windowsVerbatimArguments: true }) });
   child.once('error', (e) => console.error('[deliverables]', e.message));
   child.unref();
 }

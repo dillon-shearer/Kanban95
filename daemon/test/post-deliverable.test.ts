@@ -20,6 +20,7 @@ let srv: Awaited<ReturnType<typeof start>>;
 let worker: Client, operator: Client;
 const clients: Client[] = [];
 const cmd = process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open';
+const arg = (p: string) => (process.platform === 'win32' ? `"${p}"` : p);
 
 async function connect(token: string): Promise<Client> {
   const c = new Client({ name: 'test', version: '0' });
@@ -61,7 +62,7 @@ describe('post_deliverable', () => {
     expect(await list()).toMatchObject([{ folder: out, ticket_id: 1, title: 'Index r2.5' }]);
 
     expect((await api('POST', '/deliverables/open', { folder: out })).status).toBe(204);
-    expect(vi.mocked(spawn)).toHaveBeenLastCalledWith(cmd, [out], expect.anything());
+    expect(vi.mocked(spawn)).toHaveBeenLastCalledWith(cmd, [arg(out)], expect.anything());
 
     expect((await api('DELETE', '/deliverables', { folder: out })).status).toBe(204);
     expect(await list()).toEqual([]);
@@ -74,7 +75,7 @@ describe('post_deliverable', () => {
     expect(r.failed).toBe(false);
     expect(await list()).toMatchObject([{ folder: file, ticket_id: 1, title: 'Report' }]);
     expect((await api('POST', '/deliverables/open', { folder: file })).status).toBe(204);
-    expect(vi.mocked(spawn)).toHaveBeenLastCalledWith(cmd, [data], expect.anything());
+    expect(vi.mocked(spawn)).toHaveBeenLastCalledWith(cmd, [arg(data)], expect.anything());
     expect((await api('DELETE', '/deliverables', { folder: file })).status).toBe(204);
   });
 

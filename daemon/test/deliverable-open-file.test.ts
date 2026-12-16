@@ -16,6 +16,8 @@ let repo: string;
 let data: string;
 let srv: Awaited<ReturnType<typeof start>>;
 const cmd = process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open';
+const win = process.platform === 'win32';
+const spawned = (target: string) => [cmd, [win ? `"${target}"` : target], { detached: true, stdio: 'ignore', ...(win && { windowsVerbatimArguments: true }) }];
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
 const req = (method: string, path: string, body?: unknown, cookie = true) =>
@@ -51,7 +53,18 @@ describe('Open file on a posted deliverable', () => {
     const file = post('shot.PNG', PNG);
     expect(await listed(file)).toMatchObject({ name: 'shot.PNG', exists: true, openable: true, image: true });
     expect((await openFile(file)).status).toBe(204);
-    expect(vi.mocked(spawn)).toHaveBeenLastCalledWith(cmd, [file], { detached: true, stdio: 'ignore' });
+    expect(vi.mocked(spawn)).toHaveBeenLastCalledWith(...spawned(file));
+  });
+
+  it('passes a name with a comma and no space to the opener as one quoted path, for Open file and Open folder', async () => {
+    const file = post('report,final.png', PNG);
+    expect((await openFile(file)).status).toBe(204);
+    expect(vi.mocked(spawn)).toHaveBeenLastCalledWith(...spawned(file));
+    const dir = join(data, 'a,b');
+    mkdirSync(dir);
+    postDeliverable(srv.db, dir, 1, 'a,b');
+    expect((await req('POST', '/deliverables/open', { folder: dir })).status).toBe(204);
+    expect(vi.mocked(spawn)).toHaveBeenLastCalledWith(...spawned(dir));
   });
 
   it('refuses a program, a script and a folder, also when the request is sent directly; Open folder still works', async () => {
