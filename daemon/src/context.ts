@@ -16,6 +16,16 @@ const BRAIN_LIMIT = 8;
 const BRAIN_BODIES = 2;
 const BRAIN_CHARS = 2500;
 const FEEDBACK_LINE = 'Tagged feedback: the output of this ticket is for the operator to review. The Rules say how to wait for their answer.';
+export const PAGE_RULES = `When you make a page for the operator to choose from or review:
+- Open with one line: what to decide, and what it holds up.
+- Ask 5 things or fewer, biggest first. Decide the small ones yourself and list them at the end.
+- One block per decision: a number, a one-line question, 2 to 4 options lettered A to D.
+- Each option: a name, a picture if it can be seen, one line on what you gain and lose.
+- Pictures side by side, same size, same content. Only the choice differs.
+- Mark one option "Recommended" with a short reason. Do not select it for them.
+- Always allow "something else" in their own words.
+- End with a reply line that fills in as they pick, like "1B 2A 3 smaller", and a Copy button. It must also be short enough to type by hand.
+- Text 16px or larger, dark on light. No other controls unless the operator asks for them.`;
 export const BRAIN_TRUNCATED = '\n[brain truncated; search for more with brain_search]';
 
 interface ContextOpts {
@@ -135,17 +145,18 @@ export function buildContext(db: DatabaseSync, repo: string, ticketId: number | 
   const worktrees = worktreesRoot(repo);
   if (ticketId === null) {
     const inbox = opts.session === undefined ? '(none)' : inboxDir(repo, `session-${opts.session}`);
-    return { ticket: '(none)', criteria: '(none)', brain: '(none)', notes: '(none)', retry: '0', diff: '', tools, base: '(none)', preferences, mission: '(none)', worktrees, ready: '(none)', context: '(none)', inbox };
+    return { ticket: '(none)', criteria: '(none)', brain: '(none)', notes: '(none)', retry: '0', diff: '', tools, base: '(none)', preferences, mission: '(none)', worktrees, ready: '(none)', context: '(none)', inbox, pages: role === 'planner' ? PAGE_RULES : '(none)' };
   }
 
   const t = readTicket(db, ticketId);
+  const feedback = t.tags.split(' ').includes(FEEDBACK);
   let diff = '';
   if (role === 'tester') {
     if (!opts.worktree || !opts.base) throw new Error('a test context needs worktree and base for the diff');
     diff = orNone(gitDiff(opts.worktree, opts.base));
   }
   return {
-    ticket: [`#${t.id} ${t.title}\n\n${t.body}`.trimEnd(), t.tags.split(' ').includes(FEEDBACK) && FEEDBACK_LINE, attachmentList(repo, t.id)].filter(Boolean).join('\n\n'),
+    ticket: [`#${t.id} ${t.title}\n\n${t.body}`.trimEnd(), feedback && FEEDBACK_LINE, feedback && role === 'worker' && PAGE_RULES, attachmentList(repo, t.id)].filter(Boolean).join('\n\n'),
     criteria: orNone(t.criteria),
     brain: orNone(brainFor(db, `${t.title} ${t.body}`, opts.brainLimit, opts.brainChars, opts.global)),
     notes: orNone(attemptNotes(db, t.id, role === 'tester' ? ['decision', 'summary', 'failure', 'message'] : ['failure', 'message'])),
@@ -159,6 +170,7 @@ export function buildContext(db: DatabaseSync, repo: string, ticketId: number | 
     ready: '(none)',
     context: contextLine(t.id, opts),
     inbox: inboxDir(repo, String(t.id)),
+    pages: '(none)',
   };
 }
 
