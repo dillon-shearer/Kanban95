@@ -28,7 +28,7 @@ describe('ui-permission', { timeout: 60_000 }, () => {
       expect(await page.evaluate(`[...document.querySelectorAll('${box(yes.id)} button')].map((b) => b.textContent)`)).toEqual(['Approve', 'Deny']);
       expect(await page.evaluate(`!!document.querySelector('${box(yes.id)} textarea')`)).toBe(false);
       expect(await page.evaluate(`document.querySelector('${box(yes.id)} .note-head').textContent`)).toContain('asks for level 3');
-      expect(await page.evaluate(`document.querySelector('${box(yes.id)} pre').textContent`)).toBe('update_ticket on #9 was refused');
+      expect(await page.evaluate(`document.querySelector('${box(yes.id)} .k95-md').textContent`)).toBe('update_ticket on #9 was refused');
 
       await click(`${box(yes.id)} button`);
       await until(() => ticketRow(yes.id).needs_human === 0, 'the approved flag to clear', 5000);
