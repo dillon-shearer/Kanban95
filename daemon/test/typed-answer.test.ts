@@ -86,6 +86,21 @@ describe('an answer typed in the agent\x27s terminal', () => {
     expect(row(id).status).toBe('in_progress');
   });
 
+  it('terminal reports xterm sends on its own are not the answer', async () => {
+    const reports = ['\x1b[<0;10;5M\x1b[<0;10;5m', '\x1b[<64;10;5M', '\x1b[M #%', '\x1b[>0;276;0c', '\x1b]11;rgb:0000/0000/0000\x1b\\', '\x1b]10;rgb:ffff/ffff/ffff\x07', '\x1bP>|xterm.js(5.5.0)\x1b\\', '\x1b[I', '\x1b[O'];
+    const { id, call, t } = await asked('feedback');
+    await t.type(...reports, '\r');
+    t.end();
+    expect(lastNote(id)).toEqual({ kind: 'answer', body: TYPED });
+    const r = await call('move_ticket', { status: 'done' });
+    expect(r.denied).toBe(true);
+    expect(r.text).toContain(UNHEARD);
+    const words = await asked('feedback');
+    await words.t.type(reports[0], 'go', reports[4], 'od', reports[1], '\r');
+    words.t.end();
+    expect(lastNote(words.id)).toEqual({ kind: 'answer', body: `good (${TYPED})` });
+  });
+
   it('stores pasted lines joined by spaces, without paste markers or escape codes', async () => {
     const { id, t } = await asked();
     await t.type('\x1b[200~layout: grid\r\nthumbs:\tlarge\x1b[201~', '\x1bOA', ' ok', '\r');

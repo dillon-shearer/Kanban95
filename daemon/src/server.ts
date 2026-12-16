@@ -241,7 +241,7 @@ export function start(config: Config = {}): Promise<{
         if (typeof msg.data === 'string') {
           s.pty.write(msg.data);
           // ponytail: the line is rebuilt from keys, so history recall or arrow-key edits can differ from what was sent; upgrade is reading the next user entry in the transcript.
-          const keys = msg.data.replace(/\x1b\[(20[01])~|\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b[O\]]?.?/gs, (_: string, p?: string) => p === '200' ? '\ue000' : p === '201' ? '\ue001' : '');
+          const keys = msg.data.replace(/\x1b\[(20[01])~|\x1b\[M[\s\S]{0,3}|\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[P_^X][^\x1b]*(?:\x1b\\)?|\x1bO?.?/gs, (_: string, p?: string) => p === '200' ? '\ue000' : p === '201' ? '\ue001' : '');
           for (const ch of keys) {
             if (ch === '\ue000' || ch === '\ue001') pasting = ch === '\ue000';
             else if (pasting && ch < ' ') line += ' ';
