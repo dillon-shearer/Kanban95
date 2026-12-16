@@ -42,7 +42,7 @@ describe('stale questions', { timeout: 60_000 }, () => {
     expect(t(id).flags.needs_human).toBe(true);
     ws.send(JSON.stringify({ data: 'een\r' }));
     await until(() => !t(id).flags.needs_human, 'the flag cleared');
-    expect(notes(id, 'answer')).toEqual([TYPED]);
+    expect(notes(id, 'answer')).toEqual([`green (${TYPED})`]);
     expect(await inbox()).toEqual([]);
     ws.close();
     await landed(id);
