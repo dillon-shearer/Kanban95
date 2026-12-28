@@ -6,7 +6,7 @@ import { sessions, sessionsOf, type Session } from '../src/launcher.ts';
 import { models, post, repo, t, ticket, until } from './board.ts';
 
 const settings = (s: Session) => JSON.parse(readFileSync(join(s.dir, 'settings.json'), 'utf8'));
-const board = { attribution: { commit: '', pr: '' }, skipDangerousModePermissionPrompt: true, outputStyle: 'Concise' };
+const board = { attribution: { commit: '', pr: '' }, skipDangerousModePermissionPrompt: true, autoMemoryEnabled: false, outputStyle: 'Concise' };
 
 describe('the Concise output style', { timeout: 60_000 }, () => {
   it('a worker and a tester get the board settings plus the style, in the session dir', async () => {

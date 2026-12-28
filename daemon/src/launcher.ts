@@ -31,7 +31,7 @@ const PLANNER_DENY = ['Bash', 'PowerShell', 'Agent'];
 
 /** Workers and testers run without the operator at the keyboard; planner and operator sessions are interactive. */
 const unattended = (role: Role) => role === 'worker' || role === 'tester';
-const BOARD_SETTINGS = { attribution: { commit: '', pr: '' }, skipDangerousModePermissionPrompt: true };
+const BOARD_SETTINGS = { attribution: { commit: '', pr: '' }, skipDangerousModePermissionPrompt: true, autoMemoryEnabled: false };
 const STYLE = { outputStyle: 'Concise' };
 export const claudeSettings = (role: Role) => (unattended(role) ? { ...BOARD_SETTINGS, ...STYLE } : STYLE);
 /** The initial message of a resumed Claude Code session, in place of the brief: the conversation already holds it. */
