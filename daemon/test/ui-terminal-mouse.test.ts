@@ -48,8 +48,10 @@ beforeAll(() => {
   process.env.PATH = bin + delimiter + PATH0;
 });
 afterAll(async () => {
-  for (const s of sessions) s.pty.kill();
-  await Promise.all(sessions.map((s) => s.done));
+  for (const s of sessions) {
+    s.pty.kill();
+    await s.done;
+  }
   process.env.PATH = PATH0;
   removeTemp(bin);
 }, 30_000);
