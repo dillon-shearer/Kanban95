@@ -74,7 +74,7 @@ A repo renders its own copies in `.kanban95/templates/`, copied from `templates/
 - On a ticket tagged `feedback` (a mockup, a choice sheet, a draft to review), builds the deliverable in `{{inbox}}`, posts it with `post_deliverable`, asks the operator for their feedback with `ask_operator` and waits; `move_ticket` is refused until the operator answered. Then moves it to done (merged, no tester), after filing the follow-up build ticket with the feedback in it when one is needed (`docs/LIFECYCLE.md` → Feedback tickets).
 - When a failure note reports a merge conflict (`merge conflict with <base>: …`, written when the board merges the base into the worktree on submit or in the merge queue), runs `git merge {{base}}` in the worktree, resolves keeping both sides' intent (two tests added at one spot: keep both), runs `test:changed` and the build, commits, and submits as usual. The tester runs again and the merge is queued again. When it says `worktree has uncommitted changes`, commits or discards them and submits again.
 
-Claude Code workers and testers run without the operator's user settings, plugins and skills, and on a 5 minute prompt cache (`docs/CLIS.md` → Claude Code). The board's guidance reaches them through the template and `CLAUDE.md` only.
+Claude Code workers and testers run without the operator's user settings, plugins and personal skills, and on a 5 minute prompt cache (`docs/CLIS.md` → Claude Code). The board's guidance reaches them through the template and `CLAUDE.md`; a repo's own procedures reach them through its committed skills (Skills, below).
 
 **Tester (test).** Runs `npm run build` and `npm run test:changed -- <base>` once, reviews `{{diff}}` against each criterion (pulling with `git diff <base>...HEAD -- <path>` every file the inline diff leaves out that a criterion is about), writes and commits tests for new behaviour that has none (in a new file named for the feature, as the worker does, iterating on them with `test:changed`), for UI tickets takes screenshots with a headless script built on `daemon/test/cdp.ts` (no window, under the rule in the worker list above), and deletes every artefact not kept as evidence. Names, by id, any brain row the diff made false. Reads the worker's decision and summary notes in `{{notes}}` as claims to check, not facts. A choice the worker noted is not a failure: it judges the acceptance criteria only. With an empty diff (`(none)`) it judges each criterion against the code on the base, runs the checks the criteria name, and passes when all hold; an empty diff alone is never a failure. A criterion that needs a device, DNS, a phone or an account it cannot reach goes in `report_test`'s `manual_checks`; a pass with them is refused until the operator has answered an `ask_operator` question confirming them. Finishes with one call, `report_test` (verdict, per-criterion summary, evidence), which is also the move and ends the session: `passed: true` moves the ticket to done and queues the merge; `passed: false` moves it back to in_progress and starts the next execute attempt, up to three retries (`docs/LIFECYCLE.md`). It is refused on a ticket not in testing. No `move_ticket` is needed; one to the column the report already chose returns the ticket unchanged.
 
@@ -125,6 +125,15 @@ Both build the daemon, start it on a scratch repo in a throwaway home with eleve
 
 ## Skills
 
+**A repo's own skills.** A Claude Code worker or tester can use the skills committed in the repo it works on, at `.claude/skills/<name>/SKILL.md`. They load on demand: the session sees each skill's name and description, and reads the SKILL.md only when it invokes the skill. `execute.md` and `test.md` tell the agent to use a skill that fits the task.
+
+- A skill must be committed to reach a worker. The worker runs in a git worktree and Claude Code's skill search stops at the worktree root, so a skill that exists only in the main checkout (untracked or ignored) is not seen. The board does not copy or link skills into worktrees.
+- Personal skills in `~/.claude/skills` and the operator's plugin skills are not listed for workers and testers; they come with the user settings, which those roles do not load. Planner and operator sessions keep them.
+- Claude Code's bundled skills are listed too. Measurements are in `docs/CLIS.md` → Claude Code, the skills row.
+- Codex agents are unchanged.
+
+**The `kanban95` plugin.** It is for Claude Code sessions outside the board. The board does not load it (no `--plugin-dir`): its three skills repeat what `execute.md` already puts in every worker's brief.
+
 `skills/` in the Kanban95 repo is a Claude Code plugin named `kanban95` (manifest `skills/.claude-plugin/plugin.json`). Each skill is one page and names only tools from `docs/MCP.md`.
 
 | skill | use it |
@@ -133,7 +142,7 @@ Both build the daemon, start it on a scratch repo in a throwaway home with eleve
 | [`kanban95-ticket-complete`](../skills/kanban95-ticket-complete/SKILL.md) | when the work is committed: verify, keep the brain true (`brain_update`, `brain_add`), `summary` note, `move_ticket(testing)` |
 | [`kanban95-ask-operator`](../skills/kanban95-ask-operator/SKILL.md) | when a decision is the operator's: when to ask, and how to phrase a question answered in one line |
 
-Load it for a session with `claude --plugin-dir <kanban95 repo>/skills`; the skills then appear as `kanban95:<skill>`. Check the manifest with `claude plugin validate skills`; that checks only the manifest and SKILL.md frontmatter. To prove the plugin loads, run from a neutral cwd `claude -p --plugin-dir <abs path>/skills --model <any> --output-format stream-json --verbose "Reply OK"` and read the first (`"subtype":"init"`) event: the plugin is listed in `plugins` as `kanban95@inline` and its skills as `kanban95:<skill>`. `claude plugin details` knows only installed plugins. The board's launcher does not pass `--plugin-dir` yet, so a launched agent gets the same guidance from its template instead.
+Load it for a session with `claude --plugin-dir <kanban95 repo>/skills`; the skills then appear as `kanban95:<skill>`. Check the manifest with `claude plugin validate skills`; that checks only the manifest and SKILL.md frontmatter. To prove the plugin loads, run from a neutral cwd `claude -p --plugin-dir <abs path>/skills --model <any> --output-format stream-json --verbose "Reply OK"` and read the first (`"subtype":"init"`) event: the plugin is listed in `plugins` as `kanban95@inline` and its skills as `kanban95:<skill>`. `claude plugin details` knows only installed plugins. The board's launcher does not pass `--plugin-dir`, so a launched agent gets the same guidance from its template instead.
 
 ## Editing templates
 

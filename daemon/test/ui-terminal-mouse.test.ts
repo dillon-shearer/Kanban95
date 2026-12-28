@@ -48,8 +48,10 @@ beforeAll(() => {
   process.env.PATH = bin + delimiter + PATH0;
 });
 afterAll(async () => {
-  for (const s of sessions) s.pty.kill();
-  await Promise.all(sessions.map((s) => s.done));
+  for (const s of sessions) {
+    s.pty.kill();
+    await s.done;
+  }
   process.env.PATH = PATH0;
   removeTemp(bin);
 }, 30_000);
@@ -91,6 +93,7 @@ async function check(s: Session) {
   let last = '';
   const size = await until(async () => {
     const x = await xtermSize(s);
+    if (!x) s.pty.write('D');
     const now = JSON.stringify([x, s.pty.cols, s.pty.rows]);
     const same = now === last;
     last = now;

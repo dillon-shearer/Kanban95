@@ -18,8 +18,8 @@ describe('buildArgv', () => {
   const codex = (model: string, effort: string, ...role: string[]) =>
     ['codex', ...(model ? ['--model', model] : []), '-c', `model_reasoning_effort=${effort}`, '-c', 'mcp_servers.kanban95.url=http://127.0.0.1:5/mcp',
       '-c', 'mcp_servers.kanban95.bearer_token_env_var=KANBAN95_TOKEN', '-c', 'mcp_servers.kanban95.default_tools_approval_mode=approve', '-c', "projects={'C:\\k95\\worktrees\\r-0011aabb'={trust_level='trusted'},'C:\\r'={trust_level='trusted'}}", ...role, msg];
-  // Workers and testers drop the operator's user settings (plugin hooks) and skills; planner and operator sessions keep them.
-  const lean = ['--setting-sources', 'project,local', '--settings', 'C:/r/.kanban95/sessions/3/settings.json', '--disable-slash-commands'];
+  // Workers and testers drop the operator's user settings (plugin hooks, personal skills) and keep the repo's skills; planner and operator sessions keep both.
+  const lean = ['--setting-sources', 'project,local', '--settings', 'C:/r/.kanban95/sessions/3/settings.json'];
   const style = ['--settings', 'C:/r/.kanban95/sessions/3/settings.json'];
   // Reach by role: a planner has no shell or subagent but may write files; workers and testers run with permissions off.
   const rows: [Cli, Role, string, Effort, string[]][] = [
