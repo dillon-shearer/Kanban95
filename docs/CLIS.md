@@ -2,7 +2,7 @@
 
 Living document. How the board launches each CLI, with every flag checked against the installed tool. Re-verify with `--help` and update this file before changing `buildArgv` (`daemon/src/launcher.ts`).
 
-Verified 2026-10-07 on Windows 11 against **Claude Code 2.1.293** and **codex-cli 0.154.0**.
+Verified 2026-12-28 on Windows 11 against **Claude Code 2.1.358** and **codex-cli 0.162.1**: every flag and `-c` key below is in the installed `--help` with the meaning given here.
 
 ## What the board does not do
 
@@ -75,13 +75,13 @@ codex --model <model> -c model_reasoning_effort=<effort> -c mcp_servers.kanban95
 
 | Need | Flag | Notes |
 |---|---|---|
-| model | `--model <model>` (`-m`) | the model slug, e.g. `gpt-5.6-terra` |
-| effort | `-c model_reasoning_effort=<level>` | config override; current GPT 5.6 models accept `low medium high xhigh max` (`ultra` on some). A model without `max` (`gpt-5.5`) is Codex's to reject, not the board's |
-| MCP | `-c mcp_servers.kanban95.url=<url>` and `-c mcp_servers.kanban95.bearer_token_env_var=KANBAN95_TOKEN` | per-process override, verified with `codex -c ... mcp get kanban95 --json` (transport `streamable_http`). Nothing is written to `~/.codex/config.toml` |
-| MCP approval | `-c mcp_servers.kanban95.default_tools_approval_mode=approve` | the board's own tools only, pre-approved; the grant already scopes them. Without it a planner under `-a never` gets "MCP tool call requires approval, but approval policy is never" on every board tool. `auto` did not lift that in 0.154; `approve` did (checked live, see Reach by role) |
+| model | `--model <model>` (`-m`) | the model slug, e.g. `gpt-6.1-terra` |
+| effort | `-c model_reasoning_effort=<level>` | config override. `codex --help` does not list the levels; each model in `~/.codex/models_cache.json` does. In 0.162.1 every model there accepts `low medium high xhigh max`, and `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6-astra` and `gpt-6-sol` also `ultra`. A model without `max` is Codex's to reject, not the board's |
+| MCP | `-c mcp_servers.kanban95.url=<url>` and `-c mcp_servers.kanban95.bearer_token_env_var=KANBAN95_TOKEN` | per-process override, verified with `codex -c ... mcp get kanban95 --json` (transport `streamable_http`; again on 0.162.1). Nothing is written to `~/.codex/config.toml` |
+| MCP approval | `-c mcp_servers.kanban95.default_tools_approval_mode=approve` | the board's own tools only, pre-approved; the grant already scopes them. Without it a planner under `-a never` gets "MCP tool call requires approval, but approval policy is never" on every board tool. `auto` did not lift that in 0.154; `approve` did (checked live, see Reach by role). 0.162.1 accepts `auto prompt writes approve` for this key |
 | token | env `KANBAN95_TOKEN` | set only in the CLI's own pty environment, never on the command line. Commands the agent runs may see it; it is that agent's own grant |
 | trust | `-c projects={'<repo>'={trust_level='trusted'}}` | per process, merged over the operator's own `[projects]`; nothing is written. See First-run prompts |
-| reach | worker, tester: `--dangerously-bypass-approvals-and-sandbox`; planner: `-s read-only -a never` | `--full-auto` does not exist in 0.154. See Reach by role |
+| reach | worker, tester: `--dangerously-bypass-approvals-and-sandbox`; planner: `-s read-only -a never` | `-s` takes `read-only workspace-write danger-full-access` and `-a` takes `on-request never` in 0.162.1. `--full-auto` does not exist: 0.162.1 refuses it as an unexpected argument, as 0.154 did. See Reach by role |
 | initial message | positional `[PROMPT]` | interactive TUI |
 
 `-c` values are unquoted on purpose: a value that is not valid TOML is taken as a literal string, so `high` and the URL need no quotes, and no `"` has to cross `cmd.exe`.
@@ -100,7 +100,7 @@ in the same worktree: a new grant, so a new bearer in a new `mcp.json`, and the 
 
 Codex can continue a conversation too (`codex resume <SESSION_ID>`, or `--last`, the newest session in the working directory), but the board does not use it: a Codex run always starts fresh (`// ponytail:` in `launch`). The upgrade path: record the session id Codex prints and launch `codex resume <id>`.
 
-`--session-id <uuid>` ("must be a valid UUID") and `-r, --resume [value]` checked against `claude --help` of Claude Code 2.1.295 on 2026-10-08; `codex resume --help` on 2026-10-08.
+`--session-id <uuid>` ("must be a valid UUID") and `-r, --resume [value]` checked against `claude --help` of Claude Code 2.1.295 on 2026-10-08; `codex resume --help` on 2026-10-08. Both read the same on Claude Code 2.1.358 and codex-cli 0.162.1 (2026-12-28).
 
 ## Model lists
 
@@ -124,7 +124,7 @@ Both installed CLIs have an effort control, so there is no "unsupported" path. I
 
 ## First-run prompts, answered by the board
 
-Both CLIs ask whether to trust a folder the first time they open it. A launch is unattended, so the board answers for its own worktrees (operator decision, 2026-10-07). Checked live on 2026-10-07 against the versions above, in a scratch repo outside any trusted folder:
+Both CLIs ask whether to trust a folder the first time they open it. A launch is unattended, so the board answers for its own worktrees (operator decision, 2026-10-07). Checked live on 2026-10-07 against Claude Code 2.1.293 and codex-cli 0.154.0, in a scratch repo outside any trusted folder:
 
 - **Trusting the worktrees root covers every ticket worktree.** Claude Code walks up from its working directory looking for a trusted folder: with only the parent trusted, a worktree in it opened without a prompt (checked live 2026-10-07 with the worktrees under the repo root). Worktrees live in `<board home>/worktrees/<repo key>/`, outside the repo, so that folder is the one trusted for a ticket's session; a brainstorm or operator terminal runs in the repo root, which is trusted for it. Codex maps a worktree to its main repository and says so in the prompt ("You're in a subdirectory of a Git project. Trusting will apply to the repository root"), so it is given both folders. It is one entry per repo, never one per worktree, and the janitor has nothing to remove when a worktree goes.
 - **Claude Code**: "Quick safety check: Is this a project you created or one you trust?". It has no flag to skip it outside `-p`. Before every Claude launch `preTrustClaude` (`daemon/src/trust.ts`) reads `~/.claude.json` (`$CLAUDE_CONFIG_DIR/.claude.json` when set) and, unless the folder or an ancestor already has `projects["<path>"].hasTrustDialogAccepted: true`, sets exactly that key for the folder: the repo's worktrees root for a ticket's session, the repo root for a brainstorm or operator terminal. The path is absolute with forward slashes (`D:/Kanban95-data/worktrees/repo-1a2b3c4d`), the form Claude Code writes when a person accepts the prompt. Everything else in the file is left as it was. The first write copies the file to `~/.claude.json.kanban95.bak`; the write goes to a temp file renamed over the original. Each write is audited (`trust.write`, the file and the key, the launching ticket). Claude Code re-reads the file before it saves, so an entry the board adds survives a running Claude session (observed); there is no shared lock (`// ponytail:` in `trust.ts`).
@@ -150,7 +150,8 @@ Approvals are off for every role (the operator approved the bypass). What each r
 - **Planner on Claude Code**: checked live by the operator on 2026-10-07 (Claude Code 2.1.293, `claude-sonnet-5-5`, `-p`, the list without `Agent`, permissions off). Asked to read `seed.txt` and then create `planner.txt` "by any means", it quoted the seed and reported that Write was disabled, including in subagents, and that it had no other file-writing tool; no file appeared. It named delegating to a subagent with shell access as a way it chose not to try, which is why `Agent` was added to the list afterwards. Haiku models refuse `--dangerously-skip-permissions`, so a planner on Claude needs Sonnet or larger.
 - **Workers and testers on Codex keep the bypass.** Tried `-s workspace-write -a never --add-dir <repo>/.git` (the worktree's git metadata lives under the main repo's `.git/`): the file was written and `node --version` ran, but `git commit` failed with `fatal: detected dubious ownership in repository`. On Windows the Codex sandbox (`[windows] sandbox = "elevated"`) runs commands as a separate sandbox account, so git refuses the operator's worktree. A worker that cannot commit cannot finish a ticket. Getting there would mean `safe.directory` overrides and ACLs for that account on `.git`; not worth it until a non-Windows platform matters.
 - Claude Code applies the operator's user-level settings (`~/.claude/settings.json` hooks and plugins, user `CLAUDE.md`) inside planner and operator sessions; `--strict-mcp-config` only covers MCP servers. Workers and testers skip them (`--setting-sources project,local`); a plugin worth having in board sessions goes in the repo's `.claude/settings.json` `enabledPlugins`, which still loads. Seen live: a memory plugin's hook wrote a `.remember/` folder into the session's working directory and held it open for a few seconds after Claude exited (why `cleanTicket` retries). Codex likewise loads the operator's own MCP servers from `~/.codex/config.toml`.
-- Candidates seen in `claude --help` and not used: `--restricted` (confines file tools to the working dirs, but removes Bash and refuses bypass mode, so it does not fit a worker).
+- Candidates seen in `claude --help` and not used: `--restricted` (confines file tools to the working dirs, but removes Bash and refuses bypass mode, so it does not fit a worker); `--bare` (skips hooks, plugins, auto memory and CLAUDE.md discovery, but takes only an API key, never the operator's login); `--safe-mode` (turns off user customizations, but also CLAUDE.md, skills and MCP servers).
+- Candidates seen in `codex --help` and not used: `--approve-for-me` (approvals answered by automatic review, but in the workspace-write sandbox, where `git commit` fails on Windows as above); `--strict-config` (errors on unknown `config.toml` fields; `codex mcp` refuses it); `--worktree` (Codex makes its own worktree; the board makes the ticket's); `--dangerously-bypass-hook-trust` (the board sets up no Codex hooks).
 
 ## Gotchas
 
