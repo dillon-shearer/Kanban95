@@ -75,12 +75,12 @@ export function buildArgv(a: ArgvIn): string[] {
     case 'claude':
       // --mcp-config and --disallowedTools are variadic, so each is followed by another flag, never by the message.
       // An empty model (an operator terminal with no operator row in models.json) runs the CLI's own default model.
-      // Workers and testers load no user settings, so none of the operator's plugin hooks, and no skills: none was invoked in
-      // 113 measured runs, while the hooks and skill listing cost ~15k tokens on every call (ticket #43, operator approved).
+      // Workers and testers load no user settings, so none of the operator's plugin hooks or personal skills, which cost ~15k
+      // tokens on every call (ticket #43, operator approved). The repo's committed .claude/skills stay on, read only when invoked.
       return ['claude', '--mcp-config', a.mcpConfigPath, '--strict-mcp-config',
         ...(a.sessionId ? [a.resume ? '--resume' : '--session-id', a.sessionId] : []), ...(a.model ? ['--model', a.model] : []), '--effort', a.effort,
         ...(planner ? ['--disallowedTools', ...PLANNER_DENY] : []),
-        ...(unattended(a.role) ? ['--setting-sources', 'project,local', '--settings', a.settingsPath, '--disable-slash-commands'] : ['--settings', a.settingsPath]),
+        ...(unattended(a.role) ? ['--setting-sources', 'project,local', '--settings', a.settingsPath] : ['--settings', a.settingsPath]),
         '--dangerously-skip-permissions', a.resume ? RESUME_MESSAGE : brief];
     case 'codex': {
       // Unquoted -c values fail TOML parsing and are taken as literal strings, which keeps `"` out of the cmd.exe line.

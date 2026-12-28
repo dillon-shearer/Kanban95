@@ -28,7 +28,7 @@ A Claude Code worker or tester also gets `CLAUDE_CODE_PROMPT_CACHE_TTL=5m` in it
 ## Claude Code
 
 ```
-claude --mcp-config <session>/mcp.json --strict-mcp-config [ticket: --session-id <uuid> | --resume <uuid>] --model <model> --effort <effort> [planner: --disallowedTools Bash PowerShell Agent] [worker, tester: --setting-sources project,local --settings <session>/settings.json --disable-slash-commands | planner, operator: --settings <session>/settings.json] --dangerously-skip-permissions "<initial message>"
+claude --mcp-config <session>/mcp.json --strict-mcp-config [ticket: --session-id <uuid> | --resume <uuid>] --model <model> --effort <effort> [planner: --disallowedTools Bash PowerShell Agent] [worker, tester: --setting-sources project,local --settings <session>/settings.json | planner, operator: --settings <session>/settings.json] --dangerously-skip-permissions "<initial message>"
 ```
 
 | Need | Flag | Notes |
@@ -41,10 +41,10 @@ claude --mcp-config <session>/mcp.json --strict-mcp-config [ticket: --session-id
 | only the board's MCP | `--strict-mcp-config` | the operator's other MCP servers are not loaded into agent sessions, except those named in `mcp_servers` (Extra MCP servers below) |
 | permissions off | `--dangerously-skip-permissions` | every role; approved by the operator (2026-10-07): the board trusts agent actions and limits reach per role with each CLI's own scoping instead of approvals |
 | planner reach | `--disallowedTools Bash PowerShell Agent` | variadic, so a flag follows it. See Reach by role |
-| no user settings | `--setting-sources project,local` | worker and tester only. The operator's `~/.claude/settings.json` is not loaded, so neither are its plugins: their SessionStart hooks and skill listing were ≈15k of the ≈17k tokens written fresh every session and re-read on every call (ticket #43; operator approved 2026-10-08). The repo's `.claude/settings.json`, `settings.local.json`, `CLAUDE.md` and auto-memory still load. Planner and operator sessions keep the operator's settings: someone is watching them |
+| no user settings | `--setting-sources project,local` | worker and tester only. The operator's `~/.claude/settings.json` is not loaded, so neither are its plugins or the personal skills in `~/.claude/skills`: their SessionStart hooks and skill listing were ≈15k of the ≈17k tokens written fresh every session and re-read on every call (ticket #43; operator approved 2026-10-08). The repo's `.claude/settings.json`, `settings.local.json`, `CLAUDE.md` and auto-memory still load. Planner and operator sessions keep the operator's settings: someone is watching them |
 | board settings | `--settings <session>/settings.json` | worker and tester: `{"attribution":{"commit":"","pr":""},"skipDangerousModePermissionPrompt":true,"outputStyle":"Concise"}`, so commits carry no trailer (CLAUDE.md) and the bypass-permissions warning stays answered, without relying on the operator's own settings. Planner and operator: `{"outputStyle":"Concise"}` only, on top of the operator's own settings. A file, because `"` cannot cross `cmd.exe` (`claudeSettings` in `daemon/src/launcher.ts`) |
 | output style | `"outputStyle": "Concise"` in that file | every Claude Code role (ticket #368, operator approved 2026-12-16). Concise is a built-in style: replies lead with the answer and drop narration and recaps, while errors, failing test output and security warnings stay whole (https://code.claude.com/docs/en/output-styles#concise). Checked on Claude Code 2.1.350: the style ships with it, and an unknown style name still starts. The value is case-sensitive. To turn it off, delete `outputStyle: 'Concise'` from `STYLE` in `daemon/src/launcher.ts`, leaving `{}`; there is no Settings switch. The board writes nothing to `~/.claude` or the repo for it |
-| no skills | `--disable-slash-commands` | worker and tester only ("Disable all skills"). 0 `Skill` calls in 113 measured runs |
+| skills | none (`--disable-slash-commands` is not passed) | every role. A worker or tester sees the name and description of each skill committed in the repo's `.claude/skills` and of Claude Code's bundled skills, and reads a SKILL.md only when it invokes that skill. Personal skills (`~/.claude/skills`) and the operator's plugin skills are not listed for workers and testers: they come with the user setting source. Checked on Claude Code 2.1.358 with `claude -p` and the worker flags in a worktree of a scratch repo holding one committed skill: 21 skills listed (the repo's and 20 bundled), the repo's skill invoked through the `Skill` tool when the task called for it, and a first request of 26,450 tokens against 29,486 with `--disable-slash-commands`, so the listing costs nothing. `"disableBundledSkills": true` in the settings file works (3 skills left) but made the first request 30,300 tokens, so the board does not set it (ticket #370) |
 | initial message | positional `[prompt]` | interactive session; the operator can type into it |
 
 `mcp.json`:
@@ -140,7 +140,7 @@ Approvals are off for every role (the operator approved the bypass). What each r
 | role | template asks for | Claude Code | Codex |
 |---|---|---|---|
 | planner (brainstorm) | read the code, write tickets over MCP, write a file the operator asks for outside the repo | `--disallowedTools Bash PowerShell Agent` | `-s read-only -a never` |
-| worker (plan, execute, housekeeping) | write and commit in its worktree, run builds and tests | permissions off, `cwd` = worktree | `--dangerously-bypass-approvals-and-sandbox` |
+| worker (plan, execute, housekeeping) | write and commit in its worktree, run builds and tests | permissions off, `cwd` = worktree, the repo's committed skills on demand | `--dangerously-bypass-approvals-and-sandbox` |
 | tester (test) | run the suite, write and commit tests, screenshot UI changes headlessly (never by starting the app) | as worker | as worker |
 | operator (operator terminal) | the operator's typed mission, from the repo root; code changes in its own worktree, `<worktrees root>/op-<time>` | as worker, `cwd` = repo root | as worker |
 
