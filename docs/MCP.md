@@ -243,7 +243,7 @@ Delete a brain row (scope and id) that is stale or duplicates another row or the
 
 ### brain_search
 
-Full-text search the project brain and the global brain together, best match first (title and tags weigh more than the body); every row carries its scope. Search before making a decision another ticket may already have made, before brain_add, and when you meet an unfamiliar subsystem. Give `id` (with its scope) instead to fetch one row, such as one your prompt listed by title only; give neither to list the newest rows. Returns up to limit rows (default 5, max 50) with scope, title, body and tags.
+Full-text search the project brain and the global brain together, best match first (title and tags weigh more than the body); every row carries its scope. Search before making a decision another ticket may already have made, before brain_add, and when you meet an unfamiliar subsystem. Give `id` (with its scope) instead to fetch one row, such as one your prompt listed by title only; give neither to list the newest rows. With neither, `offset` skips that many rows of that newest-first list, so offset 50 with limit 50 is the next page; a search or an id fetch ignores it. Returns up to limit rows (default 5, max 50) with scope, title, body and tags.
 
 | argument | type | required | description |
 |---|---|---|---|
@@ -251,6 +251,7 @@ Full-text search the project brain and the global brain together, best match fir
 | id | integer | no | Fetch this one row instead of searching. |
 | scope | project \| global | default `"project"` | With id: which brain the row is in. Ignored by a search, which covers both. |
 | limit | integer | default `5` |  |
+| offset | integer | default `0` | Listing only (no query, no id): skip this many rows. |
 
 ### ask_operator
 
