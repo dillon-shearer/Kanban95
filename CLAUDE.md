@@ -1,6 +1,12 @@
 # Kanban95 — agent conventions
 
-Read `docs/ARCHITECTURE.md` → Working on the board, the section of `docs/ARCHITECTURE.md` for the part you touch, and the living doc for that part. Search the board's brain (`brain_search`) for gotchas.
+Read the section of `docs/ARCHITECTURE.md` for the part you touch and the living doc for that part. Search the board's brain (`brain_search`) for gotchas. In `docs/ARCHITECTURE.md` → Working on the board, read only the groups for what you touch, not the whole section:
+- Node and the daemon: when you change `daemon/src/`, start a daemon, or touch the database, worktrees or a ticket's base.
+- MCP: when you add or change an MCP tool or its handler.
+- Templates: when you change a file in `templates/`.
+- Windows: when you touch ptys, process kills, line endings, the Tauri shell or the installer, or a test fails only on Windows.
+- A repo on a carried drive (macOS): when you touch git, worktree or database code that must work on an exFAT or NTFS volume.
+- Tests: when you add or change a test, or change `ui/` code (it also holds the CSS zoom and drag notes).
 
 ## Principles, in priority order
 1. Security and the operator's keys/data above every feature. The board never holds provider API keys. Never read a `.env` implicitly. Never log a token in the clear.
@@ -35,4 +41,4 @@ Node 24+, TypeScript, vitest. `node:sqlite`. Vanilla UI + 98.css + xterm.js. Tau
 - Never leave uncommitted changes in the main checkout while the board runs; the merge queue merges there. Work in a worktree.
 - In docs, a list of modules, keys, tools, routes or shortcuts has one item per line; insert a new item in order, never extend a long line.
 - Mark deliberate shortcuts with a `// ponytail:` comment naming the ceiling and the upgrade path.
-- Record a gotcha a future ticket would trip on with `brain_add`; when it is about working on the code, also add it to `docs/ARCHITECTURE.md` → Working on the board.
+- Record a gotcha a future ticket would trip on with `brain_add`; when it is about working on the code, also add it to `docs/ARCHITECTURE.md` → Working on the board, under the group it belongs to.
