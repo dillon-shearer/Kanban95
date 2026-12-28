@@ -397,6 +397,8 @@ Every time the number of merged tickets (housekeeping tickets not counted) reach
 { "housekeeping": { "auto": true, "every": 10 } }
 ```
 
+Each housekeeping ticket's body ends with `Brain review: start at offset <n>.`, written by `housekeeping()` in `daemon/src/lifecycle.ts`. `<n>` is the number of housekeeping tickets already on the board (`template = 'housekeeping'`) times 50, modulo the row count of the project and global brains together, rounded down to a multiple of 50; with 50 rows or fewer it is 0. The housekeeper lists 50 rows from there with `brain_search` (`offset`), so successive runs walk both brains a page at a time and start again at the newest rows. Reading every row on every run would cost several times the brain text each time. Nothing is stored for this either: a deleted housekeeping ticket only makes a later run repeat a page.
+
 The count is derived from the database (`template = 'execute' AND merged_at IS NOT NULL`), not stored: a counter in the committed `config.json` would leave the base branch dirty after every merge, and a dirty base refuses launches and merges.
 
 ## REST

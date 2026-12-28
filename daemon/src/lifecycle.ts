@@ -980,11 +980,21 @@ function maybeHousekeeping(b: Board, t: Ticket) {
   housekeeping(b, `Scheduled after ${n} tickets reached Done. Follow the housekeeping brief.`, false);
 }
 
+const BRAIN_REVIEW_PAGE = 50;
+
+function brainReviewOffset(b: Board): number {
+  const count = (db: DatabaseSync, table: string, where = '') => (db.prepare(`SELECT count(*) AS n FROM ${table}${where}`).get() as { n: number }).n;
+  const rows = count(b.db, 'brain') + count(b.brain, 'brain');
+  if (rows === 0) return 0;
+  const start = (count(b.db, 'tickets', " WHERE template = 'housekeeping'") * BRAIN_REVIEW_PAGE) % rows;
+  return start - (start % BRAIN_REVIEW_PAGE);
+}
+
 /** Creates a housekeeping ticket. The Housekeeping button launches it at once; the automatic trigger leaves it to the runner. */
 export function housekeeping(b: Board, body: string, launchNow = true): Ticket {
   const r = b.db.prepare("INSERT INTO tickets (title, body, criteria, template) VALUES (?, ?, ?, 'housekeeping')").run(
     'Clean up stale docs, unused modules and leftover artefacts',
-    body,
+    `${body}\n\nBrain review: start at offset ${brainReviewOffset(b)}.`,
     'The tests and the build pass exactly as before.\nNo living document is removed.\nEvery deleted or updated path is listed with report_cleanup and a reason.',
   );
   const id = Number(r.lastInsertRowid);

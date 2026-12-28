@@ -688,6 +688,7 @@ export const TOOLS: Record<string, Tool<z.ZodRawShape>> = {
       'Full-text search the project brain and the global brain together, best match first (title and tags weigh more than the body); every row carries its scope. ' +
       'Search before making a decision another ticket may already have made, before brain_add, ' +
       'and when you meet an unfamiliar subsystem. Give `id` (with its scope) instead to fetch one row, such as one your prompt listed by title only; give neither to list the newest rows. ' +
+      'With neither, `offset` skips that many rows of that newest-first list, so offset 50 with limit 50 is the next page; a search or an id fetch ignores it. ' +
       `Returns up to limit rows (default 5, max ${BRAIN_SEARCH_MAX}) with scope, title, body and tags.`,
     access: { planner: 'yes', worker: 'yes', tester: 'yes', operator: 'yes' },
     input: {
@@ -695,10 +696,11 @@ export const TOOLS: Record<string, Tool<z.ZodRawShape>> = {
       id: z.number().int().positive().optional().describe('Fetch this one row instead of searching.'),
       scope: scope.describe('With id: which brain the row is in. Ignored by a search, which covers both.'),
       limit: z.number().int().min(1).max(BRAIN_SEARCH_MAX).default(5),
+      offset: z.number().int().min(0).default(0).describe('Listing only (no query, no id): skip this many rows.'),
     },
     run(c, a) {
       if (a.id !== undefined) return [brainGet(brains(c.board), a.scope, a.id)].filter(Boolean);
-      return brainSearch(brains(c.board), a.query ?? '', a.limit);
+      return brainSearch(brains(c.board), a.query ?? '', a.limit, undefined, false, a.offset);
     },
   }),
 

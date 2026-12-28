@@ -204,19 +204,22 @@ export function transaction<T>(db: DatabaseSync, fn: () => T): T {
 /**
  * Ranked FTS5 search over both brains, merged by rank; an empty query lists the newest rows. Every row carries its `scope`.
  * `raw`: `q` is already FTS5 syntax (context.ts's any-word query); otherwise each word is quoted and must match.
+ * `offset` skips that many rows of the listing (empty query only); its order is total (created_at, then project before global, then id),
+ * so two pages never share a row.
  * Shared by REST and MCP, as is everything below that takes `Brains`.
  */
 // ponytail: bm25 is computed per file, so a term rare in one brain and common in the other ranks unevenly across them; fine
 // while each brain is a few hundred rows. Upgrade: rank on one index (an FTS table rebuilt over both) if the merge misorders.
-export function brainSearch(b: Brains, q: string, limit: number, only?: Scope, raw = false) {
+export function brainSearch(b: Brains, q: string, limit: number, only?: Scope, raw = false, offset = 0) {
+  const skip = q.trim() ? 0 : offset;
   const rows = SCOPES.filter((s) => !only || s === only).flatMap((scope) =>
     (q.trim()
       ? b[scope].prepare(`SELECT b.*, ${BRAIN_RANK} AS rank FROM brain_fts f JOIN brain b ON b.id = f.rowid WHERE brain_fts MATCH ? ORDER BY rank, b.id LIMIT ?`).all(raw ? q : ftsQuery(q), limit)
-      : b[scope].prepare('SELECT *, 0 AS rank FROM brain ORDER BY id DESC LIMIT ?').all(limit)
+      : b[scope].prepare('SELECT *, 0 AS rank FROM brain ORDER BY created_at DESC, id DESC LIMIT ?').all(skip + limit)
     ).map((r) => ({ scope, ...r }) as BrainRow & { rank: number }));
-  // Stable sort: on a tie the project row stays first.
+  // Stable sort: on a tie the project row stays first, and each brain's rows keep the order their query gave.
   rows.sort(q.trim() ? (x, y) => x.rank - y.rank : (x, y) => y.created_at.localeCompare(x.created_at));
-  return rows.slice(0, limit).map(({ rank: _, ...r }) => r);
+  return rows.slice(skip, skip + limit).map(({ rank: _, ...r }) => r);
 }
 
 type BrainRow = { scope: Scope; id: number; title: string; body: string; tags: string; ticket_id: number | null; created_at: string };
