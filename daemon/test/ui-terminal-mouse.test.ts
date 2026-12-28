@@ -91,6 +91,7 @@ async function check(s: Session) {
   let last = '';
   const size = await until(async () => {
     const x = await xtermSize(s);
+    if (!x) s.pty.write('D');
     const now = JSON.stringify([x, s.pty.cols, s.pty.rows]);
     const same = now === last;
     last = now;
