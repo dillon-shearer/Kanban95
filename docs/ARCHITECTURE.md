@@ -487,6 +487,7 @@ Checked on macOS 15.5 (Intel), system WKWebView: `navigator.gpu` gives no adapte
 ## Working on the board
 
 Gotchas collected while the board was built. Each one cost a phase some time.
+Read the groups one at a time, by need: only the ones for what you touch (`CLAUDE.md` says when to read each). A new gotcha goes under the group it belongs to.
 
 **Node and the daemon**
 - Agents need no Node setup: their pty `PATH` starts with the daemon's Node 24, and a new worktree already has its dependencies (`worktree_setup`, `docs/LIFECYCLE.md` → Worktree setup). Run `npm run test:changed` in the worktree as it is. Never junction main's `node_modules` into a worktree.
