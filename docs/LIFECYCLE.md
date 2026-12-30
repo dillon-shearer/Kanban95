@@ -176,7 +176,7 @@ The default is above the 10 min tool timeout, so a long test run is not flagged.
 
 A Claude Code agent that ended its turn while work it started in the background still runs is waiting, not stuck: Claude Code wakes it when the work ends. It gets neither the nudge nor the 20 minute flag (`turnState` in `daemon/src/lifecycle.ts`, answer `waiting`). When the work ends, Claude Code writes to the transcript, so both periods start again from that moment.
 
-- Counted as started: a tool result with `toolUseResult.backgroundTaskId` (a background command, or one Claude Code moved to the background), or one that begins "Command running in background with ID", "Async agent launched" (a subagent) or "Workflow launched in background".
+- Counted as started: a tool result with `toolUseResult.backgroundTaskId` (a background command, or one Claude Code moved to the background), with `toolUseResult.resumedAgentId` (a finished or stopped subagent started again with `SendMessage`), or one that begins "Command running in background with ID", "Async agent launched" (a subagent) or "Workflow launched in background".
 - Counted as ended: a task-notification with its `<tool-use-id>`, whatever the status (completed, failed, killed, stopped), or a `TaskStop` result naming its task id, which sends no notification.
 - Work started before the session was spawned is ignored: it belonged to an earlier process of a resumed conversation and died with it.
 - An agent in the middle of a turn is not waiting, so a hung API call is still flagged with background work running.

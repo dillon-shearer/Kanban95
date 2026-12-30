@@ -562,7 +562,7 @@ type Entry = {
   quotaLimits?: { resetsAt?: number };
   apiErrorParams?: { rate_limit_info?: { resetsAt?: number } };
   message?: { content?: unknown; stop_reason?: string | null };
-  toolUseResult?: { backgroundTaskId?: string; agentId?: string; taskId?: string };
+  toolUseResult?: { backgroundTaskId?: string; agentId?: string; taskId?: string; resumedAgentId?: string };
 };
 const blocks = (e: Entry | undefined) => (Array.isArray(e?.message?.content) ? e.message.content : []) as { type?: string; tool_use_id?: string; content?: unknown }[];
 
@@ -573,12 +573,13 @@ const resultText = (content: unknown) => (typeof content === 'string' ? content 
  * How a Claude Code transcript ends. `busy`: mid-turn. `stopped`: the agent ended its turn itself (its last user or assistant entry
  * is an assistant message with no tool call) and nothing runs. `waiting`: it ended its turn while a background command, subagent or
  * workflow it started is still running: no task-notification yet and no TaskStop. Work started before `since` (the session's spawn)
- * belonged to an earlier process of a resumed conversation and died with it.
+ * belonged to an earlier process of a resumed conversation and died with it. A compaction appends old entries again, so each tool
+ * result counts once, where it first stands: a subagent stopped and then resumed keeps its id and is running.
  */
 export function turnState(text: string, since = 0): 'busy' | 'waiting' | 'stopped' {
   let last: Entry | undefined;
   const running = new Map<string, string | undefined>();
-  const stopped = new Set<string | undefined>();
+  const seen = new Set<string>();
   for (const line of text.split('\n')) {
     let e: Entry;
     try {
@@ -590,17 +591,17 @@ export function turnState(text: string, since = 0): 'busy' | 'waiting' | 'stoppe
     last = e;
     const r = e.toolUseResult;
     for (const c of blocks(e)) {
-      if (c.type !== 'tool_result' || !c.tool_use_id) continue;
+      if (c.type !== 'tool_result' || !c.tool_use_id || seen.has(c.tool_use_id)) continue;
+      seen.add(c.tool_use_id);
       const out = resultText(c.content);
       const stop = /^\{"message":"Successfully stopped task: ([\w-]+)/.exec(out)?.[1];
-      if (stop) stopped.add(stop);
-      if (!r?.backgroundTaskId && !BACKGROUND.test(out)) continue;
+      if (stop) for (const [use, task] of running) if (task === stop) running.delete(use);
+      if (!r?.backgroundTaskId && !r?.resumedAgentId && !BACKGROUND.test(out)) continue;
       if (Date.parse(e.timestamp ?? '') < since) continue;
-      running.set(c.tool_use_id, r?.backgroundTaskId ?? r?.agentId ?? r?.taskId ?? /\b(?:ID|agentId): ([\w-]+)/.exec(out)?.[1]);
+      running.set(c.tool_use_id, r?.backgroundTaskId ?? r?.resumedAgentId ?? r?.agentId ?? r?.taskId ?? /\b(?:ID|agentId): ([\w-]+)/.exec(out)?.[1]);
     }
   }
   for (const [, id] of text.matchAll(/<tool-use-id>([^<]+)<\/tool-use-id>/g)) running.delete(id);
-  for (const [use, task] of running) if (stopped.has(task)) running.delete(use);
   if (last?.type !== 'assistant' || last.message?.stop_reason === 'tool_use' || blocks(last).some((c) => c.type === 'tool_use')) return 'busy';
   return running.size ? 'waiting' : 'stopped';
 }
