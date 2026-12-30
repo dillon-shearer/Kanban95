@@ -541,7 +541,7 @@ export const SILENCE = { every: 60_000, minute: 60_000 };
  * CLAUDE_PROMPT question). Keyed by the session, not its key: a key is a run id, which a second board in the same process (the
  * tests) hands out again, and an entry left by the first would date the new session's silence from the old one's start.
  */
-type Heard = { size: number; at: number; note?: number; prompt?: boolean; checked?: number; nudges?: number; read?: number; stop?: ApiStop };
+type Heard = { size: number; at: number; note?: number; prompt?: boolean; checked?: number; nudges?: number; read?: number; stop?: ApiStop; waiting?: number };
 const heard = new WeakMap<Session, Heard>();
 
 /**
@@ -562,16 +562,24 @@ type Entry = {
   quotaLimits?: { resetsAt?: number };
   apiErrorParams?: { rate_limit_info?: { resetsAt?: number } };
   message?: { content?: unknown; stop_reason?: string | null };
+  toolUseResult?: { backgroundTaskId?: string; agentId?: string; taskId?: string; resumedAgentId?: string };
 };
 const blocks = (e: Entry | undefined) => (Array.isArray(e?.message?.content) ? e.message.content : []) as { type?: string; tool_use_id?: string; content?: unknown }[];
 
+const BACKGROUND = /^(?:Command running in background with ID|Async agent launched|Workflow launched in background)/;
+const resultText = (content: unknown) => (typeof content === 'string' ? content : Array.isArray(content) ? content.map((c) => (c as { text?: string })?.text ?? '').join('\n') : '');
+
 /**
- * Whether a Claude Code transcript ends in a turn the agent ended itself: its last user or assistant entry is an assistant message
- * with no tool call, and every background command or subagent it started (a tool result saying so) has sent its task-notification.
+ * How a Claude Code transcript ends. `busy`: mid-turn. `stopped`: the agent ended its turn itself (its last user or assistant entry
+ * is an assistant message with no tool call) and nothing runs. `waiting`: it ended its turn while a background command, subagent or
+ * workflow it started is still running: no task-notification yet and no TaskStop. Work started before `since` (the session's spawn)
+ * belonged to an earlier process of a resumed conversation and died with it. A compaction appends old entries again, so each tool
+ * result counts once, where it first stands: a subagent stopped and then resumed keeps its id and is running.
  */
-export function turnEnded(text: string) {
+export function turnState(text: string, since = 0): 'busy' | 'waiting' | 'stopped' {
   let last: Entry | undefined;
-  const running = new Set<string>();
+  const running = new Map<string, string | undefined>();
+  const seen = new Set<string>();
   for (const line of text.split('\n')) {
     let e: Entry;
     try {
@@ -581,12 +589,31 @@ export function turnEnded(text: string) {
     }
     if ((e?.type !== 'user' && e?.type !== 'assistant') || e.isSidechain) continue;
     last = e;
+    const r = e.toolUseResult;
     for (const c of blocks(e)) {
-      if (c.type === 'tool_result' && c.tool_use_id && /running in background with ID|Async agent launched/.test(JSON.stringify(c.content ?? ''))) running.add(c.tool_use_id);
+      if (c.type !== 'tool_result' || !c.tool_use_id || seen.has(c.tool_use_id)) continue;
+      seen.add(c.tool_use_id);
+      const out = resultText(c.content);
+      const stop = /^\{"message":"Successfully stopped task: ([\w-]+)/.exec(out)?.[1];
+      if (stop) for (const [use, task] of running) if (task === stop) running.delete(use);
+      if (!r?.backgroundTaskId && !r?.resumedAgentId && !BACKGROUND.test(out)) continue;
+      if (Date.parse(e.timestamp ?? '') < since) continue;
+      running.set(c.tool_use_id, r?.backgroundTaskId ?? r?.resumedAgentId ?? r?.agentId ?? r?.taskId ?? /\b(?:ID|agentId): ([\w-]+)/.exec(out)?.[1]);
     }
   }
   for (const [, id] of text.matchAll(/<tool-use-id>([^<]+)<\/tool-use-id>/g)) running.delete(id);
-  return last?.type === 'assistant' && !running.size && last.message?.stop_reason !== 'tool_use' && !blocks(last).some((c) => c.type === 'tool_use');
+  if (last?.type !== 'assistant' || last.message?.stop_reason === 'tool_use' || blocks(last).some((c) => c.type === 'tool_use')) return 'busy';
+  return running.size ? 'waiting' : 'stopped';
+}
+
+/** Whether the session is quiet only because background work it started still runs (`turnState`), read once per transcript size. */
+function waitingOnBackground(s: Session, h: Heard, size: number) {
+  if (s.cli !== 'claude' || size < 0) return false;
+  if (h.waiting === size) return true;
+  const f = transcriptFile(s);
+  if (!f || turnState(readFileSync(f, 'utf8'), s.started) !== 'waiting') return false;
+  h.waiting = size;
+  return true;
 }
 
 export const LIMIT = { grace: 30 * 60_000, unknown: 330 * 60_000, far: 24 * 3_600_000 };
@@ -648,14 +675,14 @@ function limited(b: Board, s: Session, h: Heard, size: number, now: number) {
   return flag(`agent silent after a usage limit: its transcript has had no new line ${Math.round((now - (stop.resets ?? stop.at)) / 60_000)} min after ${reset} ("${stop.text}").`);
 }
 
-/** True when the session ended its turn with its ticket open (`turnEnded`) and was nudged or, past NUDGE.max, flagged. */
+/** True when the session ended its turn with its ticket open (`turnState`) and was nudged or, past NUDGE.max, flagged. */
 function nudge(b: Board, s: Session, h: Heard, size: number, now: number) {
   if (s.cli !== 'claude' || size < 0 || size === h.checked || now - h.at < NUDGE.quiet) return false;
   h.checked = size;
   const column = s.phase === 'test' ? 'testing' : s.phase === 'execute' ? 'in_progress' : undefined;
   if (readTicket(b.db, s.ticketId!).status !== column) return false;
   const f = transcriptFile(s);
-  if (!f || !turnEnded(readFileSync(f, 'utf8'))) return false;
+  if (!f || turnState(readFileSync(f, 'utf8'), s.started) !== 'stopped') return false;
   h.nudges = (h.nudges ?? 0) + 1;
   if (h.nudges <= NUDGE.max) {
     typeLine(s, s.role === 'tester' ? NUDGE_LINE.tester : NUDGE_LINE.worker);
@@ -738,7 +765,8 @@ export function watchSilence(b: Board): () => void {
 /**
  * The pty is no signal (Claude Code's spinner animates while it waits on the API), so a ticket's agent is judged by its transcript
  * (`transcriptSize`): no new line for idle_minutes while the ticket is unflagged applies `silent`. Time spent flagged (a question
- * waiting on the operator) does not count. A transcript that grows again while the silence note is still the ticket's latest
+ * waiting on the operator) does not count, and an agent waiting on its own background work is not silent (`turnState`): the
+ * work's end writes to the transcript, which starts the minutes again. A transcript that grows again while the silence note is still the ticket's latest
  * applies `woke`, so a long step that was healthy after all does not hold the card red. A Claude Code terminal ending in its own
  * menu (CLAUDE_PROMPT) applies `ask` at once, and `woke` the same way once the menu is gone and the transcript grows.
  */
@@ -776,6 +804,7 @@ function listen(b: Board) {
       else if (limited(b, s, h, size, now)) continue;
       else if (nudge(b, s, h, size, now)) continue;
       else if (now - h.at >= limit * SILENCE.minute) {
+        if (waitingOnBackground(s, h, size)) continue;
         const mins = Math.round((now - h.at) / SILENCE.minute);
         const tail = lastLines(s.scrollback(), 10).join('\n') || '(nothing)';
         const body = `agent silent for ${mins} min: its ${s.cli === 'codex' ? 'rollout' : 'transcript'} has had no new line since ${new Date(h.at).toISOString()}. ` +
